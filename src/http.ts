@@ -13,6 +13,18 @@ export interface Env extends WorkerRegionEnv {
   readonly AUTHENTICA_API_KEY: string;
   /** ES256 private key as a JWK string. Signs the short-lived tokens other services accept. */
   readonly JWT_PRIVATE_JWK: string;
+  /**
+   * Public keys published beside the signing key, as a JSON array of JWKs: the next key for the
+   * hours before a change of key, and the last one for the minutes after. See auth.ts.
+   */
+  readonly JWT_ADDITIONAL_PUBLIC_JWKS?: string;
+  /**
+   * DoeDesk Connect's relay: its base address and the secret this service presents to its
+   * `/internal` routes. Set, a deleted account is erased there too and an account's copy of its
+   * data includes what the relay holds. Unset, neither is attempted. See connect.ts.
+   */
+  readonly RELAY_ADMIN_URL?: string;
+  readonly RELAY_ADMIN_SECRET?: string;
   /** Opens the owner's dashboard. */
   readonly ADMIN_KEY: string;
   /**
@@ -114,6 +126,8 @@ export const CORS_HEADERS: Record<string, string> = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
   "access-control-allow-headers": "authorization, content-type",
+  // "Try again in N seconds" is a header a browser hides from a page unless it is named here.
+  "access-control-expose-headers": "retry-after",
   "access-control-max-age": "86400",
 };
 

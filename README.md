@@ -41,6 +41,7 @@ each is kept is in [`src/periods.ts`](src/periods.ts); the nightly job
 | Error reports from the app (message, technical detail, no free-form context) | `crash_reports` | 180 days |
 | Mail sent to DoeDesk's contact addresses | `contact_mail` | 12 months after it is closed |
 | Requests to export or delete data, and their outcome | `rights_requests`, `deletion_receipts` | 5 years; receipts 1 day |
+| The identifier of a deleted account whose records at DoeDesk Connect's relay are still to be erased ([`src/connect.ts`](src/connect.ts)) | `connect_erasures` | Until the relay confirms, asked again each night |
 | Rate-limit counters | `rate_limits` | Two windows |
 | Mail to the test mailboxes the test suites use | `test_inbox` | 1 day |
 

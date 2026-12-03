@@ -422,22 +422,83 @@ const base64Url = (bytes: ArrayBuffer | Uint8Array): string =>
 
 const encodeSegment = (value: unknown): string => base64Url(new TextEncoder().encode(JSON.stringify(value)));
 
-interface SigningJwk extends JsonWebKey {
-  readonly kid?: string;
+/** The public half of an ES256 key, as the JWKS publishes it. */
+interface PublishedKey {
+  readonly kty: "EC";
+  readonly crv: "P-256";
+  readonly x: string;
+  readonly y: string;
+  readonly kid: string;
+  readonly alg: "ES256";
+  readonly use: "sig";
 }
 
-const signingJwk = (env: Env): SigningJwk => JSON.parse(env.JWT_PRIVATE_JWK) as SigningJwk;
+/**
+ * The name a key is published under and every token signed with it carries: the key's RFC 7638
+ * thumbprint (SHA-256 of `{"crv","kty","x","y"}`, base64url). It follows from the key alone, so a
+ * key has the same name on every machine and a new key always has a new one.
+ */
+const publishedKey = async (jwk: unknown): Promise<PublishedKey | null> => {
+  const { kty, crv, x, y } = (typeof jwk === "object" && jwk !== null ? jwk : {}) as Record<string, unknown>;
+  if (kty !== "EC" || crv !== "P-256" || typeof x !== "string" || typeof y !== "string") return null;
+  const kid = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ crv, kty, x, y }))));
+  return { kty, crv, x, y, kid, alg: "ES256", use: "sig" };
+};
 
-export const jwks = (env: Env): Response => {
-  const { kty, crv, x, y, kid } = signingJwk(env);
-  return new Response(JSON.stringify({ keys: [{ kty, crv, x, y, kid, alg: "ES256", use: "sig" }] }), {
+interface SigningKeys {
+  readonly signing: JsonWebKey;
+  readonly kid: string;
+  /** The signing key first, then `JWT_ADDITIONAL_PUBLIC_JWKS`. Public halves only. */
+  readonly published: ReadonlyArray<PublishedKey>;
+}
+
+const readSigningKeys = async (env: Env): Promise<SigningKeys> => {
+  const signing = JSON.parse(env.JWT_PRIVATE_JWK) as JsonWebKey;
+  const own = await publishedKey(signing);
+  if (own === null) throw new Error("JWT_PRIVATE_JWK is not an ES256 key.");
+  let listed: unknown = [];
+  try {
+    listed = JSON.parse(env.JWT_ADDITIONAL_PUBLIC_JWKS ?? "[]");
+  } catch {
+    // The server refuses to start on a list it cannot read (server/config.ts); here it counts as empty.
+  }
+  // A list, or a whole JWKS document as this service publishes it.
+  const entries = Array.isArray(listed) ? listed : Array.isArray((listed as { keys?: unknown } | null)?.keys) ? (listed as { keys: Array<unknown> }).keys : [];
+  const published = [own];
+  for (const entry of entries) {
+    const key = await publishedKey(entry);
+    if (key !== null && !published.some((known) => known.kid === key.kid)) published.push(key);
+  }
+  return { signing, kid: own.kid, published };
+};
+
+// The settings do not change while the service runs: worked out once per pair of values.
+let signingKeysMemo: { readonly source: string; readonly keys: Promise<SigningKeys> } | null = null;
+const signingKeys = (env: Env): Promise<SigningKeys> => {
+  const source = `${env.JWT_PRIVATE_JWK}\n${env.JWT_ADDITIONAL_PUBLIC_JWKS ?? ""}`;
+  if (signingKeysMemo?.source !== source) signingKeysMemo = { source, keys: readSigningKeys(env) };
+  return signingKeysMemo.keys;
+};
+
+/**
+ * GET /.well-known/jwks.json. The keys a token from this service may be signed with.
+ *
+ * Changing the signing key without a moment in which tokens fail:
+ *   1. Put the new key's public half in `JWT_ADDITIONAL_PUBLIC_JWKS` and restart. Wait half an hour,
+ *      so every cache of this list holds it.
+ *   2. Put the new key in `JWT_PRIVATE_JWK` and the old key's public half in
+ *      `JWT_ADDITIONAL_PUBLIC_JWKS`, and restart. New tokens name the new key.
+ *   3. Half an hour later, empty `JWT_ADDITIONAL_PUBLIC_JWKS`. The last token of the old key
+ *      ended five minutes after step 2.
+ */
+export const jwks = async (env: Env): Promise<Response> =>
+  new Response(JSON.stringify({ keys: (await signingKeys(env)).published }), {
     headers: {
       "content-type": "application/json",
-      "cache-control": "public, max-age=3600",
+      "cache-control": "public, max-age=300",
       "access-control-allow-origin": "*",
     },
   });
-};
 
 /** A short-lived signed token that DoeDesk Connect accepts as proof of who is signed in. */
 export const mintToken = async (request: Request, env: Env): Promise<Response> => {
@@ -445,14 +506,16 @@ export const mintToken = async (request: Request, env: Env): Promise<Response> =
   const body = await readJson(request);
   const audience = typeof body.audience === "string" ? body.audience : "";
   if (!TOKEN_AUDIENCES.has(audience)) throw new ApiError(400, "invalid_audience", "Unknown audience.");
-  const jwk = signingJwk(env);
-  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const { signing, kid } = await signingKeys(env);
+  const key = await crypto.subtle.importKey("jwk", signing, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
   const issuedAt = Math.floor(Date.now() / 1000);
   const expiresAt = issuedAt + TOKEN_TTL_SECONDS;
-  const unsigned = `${encodeSegment({ alg: "ES256", typ: "JWT", kid: jwk.kid })}.${encodeSegment({
+  const unsigned = `${encodeSegment({ alg: "ES256", typ: "JWT", kid })}.${encodeSegment({
     iss: API_ORIGIN,
     aud: audience,
     sub: account.userId,
+    // The kind of app the session was made for: desktop, web, mobile, server or site.
+    client: account.client,
     iat: issuedAt,
     nbf: issuedAt - 5,
     exp: expiresAt,

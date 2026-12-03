@@ -19,7 +19,7 @@ requests it has first).
 | --- | --- | --- |
 | `DOEDESK_ENV` | `production`. The other stages are `rehearsal` (a machine with a copy of the data) and `test` (the test suites) | Typed |
 | `DOEDESK_SOURCE_URL` | Optional. Where the source of the running service is, told at `GET /v1/source` with the licence and the commit. The published repository unless set. Someone who runs a changed copy of this server sets it to where their changed source is (the licence, section 13) | Typed |
-| `JWT_PRIVATE_JWK` | The ES256 private key, as a JWK, that signs the short-lived tokens DoeDesk Connect accepts. The same key the Worker has, so tokens keep verifying across the move | Copied from the Worker's secret at the switch. See "Secrets that cannot be read back" below |
+| `JWT_PRIVATE_JWK` | The ES256 private key, as a JWK, that signs the short-lived tokens DoeDesk Connect accepts. Its public half is published at `/.well-known/jwks.json` under the key's RFC 7638 thumbprint, and every token names that key (`kid`); a `kid` written in the setting is not used | Copied from the Worker's secret at the switch, or made new then. "Changing the signing key" below says how to replace it |
 | `ADMIN_KEY` | Opens the owner's dashboard (`/admin`). At least 24 characters | The password manager, item "DoeDesk Admin Key". Make a new one at the switch |
 | `AUTHENTICA_API_KEY` | Sends sign-in codes by SMS | The password manager, item "Authentica API Key" |
 | `SMTP_HOST` | `smtp.email.me-jeddah-1.oci.oraclecloud.com` | Typed |
@@ -140,6 +140,37 @@ With no price set, for the engine or the worker, the dashboard shows no cost any
 table and its CSV have no cost column, and the account and spread pages no cost tiles). With some
 set, the others count as free.
 
+### DoeDesk Connect (optional)
+
+DoeDesk Connect's relay is another service (`relay.doedesk.com`), with its own database. This
+server signs the tokens it accepts and, once the two settings below are set, tells it when an
+account is deleted and asks it what it holds for a person's copy of their data
+(`src/connect.ts` has the two requests). With neither set, nothing is sent and nothing waits:
+set them before the relay takes its first account, or accounts deleted in between are not erased
+there.
+
+| Setting | What it is | Where the value comes from |
+| --- | --- | --- |
+| `RELAY_ADMIN_URL` | The relay's base address, such as `https://relay.doedesk.com`. Requests go to `<URL>/internal/accounts/<account id>` | Typed |
+| `RELAY_ADMIN_SECRET` | Sent to the relay as a bearer token. At least 32 characters. The same value as the relay's own `RELAY_ADMIN_SECRET`. The server refuses to start with one of the two set and not the other | Made with `openssl rand -base64 48`; the password manager |
+| `JWT_ADDITIONAL_PUBLIC_JWKS` | Public keys published beside the signing key: a JSON list of ES256 public JWKs (or a whole JWKS document). For a change of signing key only. The server refuses to start if an entry holds a private part | The public half of the key coming in or going out |
+
+An account deleted while the relay does not answer is still deleted here. Its identifier waits
+in `connect_erasures` and the nightly job asks the relay again; while any waits, that night's run
+ends as failed (`connect_erasures (N not confirmed by DoeDesk Connect)`) and the alert email is
+sent. Nothing needs doing by hand unless it repeats: then the relay is down or the secret differs.
+
+#### Changing the signing key
+
+No token fails if it is done in this order. The relay reads the key list again when a token names
+a key it does not know, and keeps a list for ten minutes; the list itself may be cached for five.
+
+1. Make the new key. Put its public half in `JWT_ADDITIONAL_PUBLIC_JWKS` and restart. Wait half
+   an hour.
+2. Put the new key in `JWT_PRIVATE_JWK` and the old key's public half in
+   `JWT_ADDITIONAL_PUBLIC_JWKS`, and restart. New tokens name the new key.
+3. Half an hour later, remove `JWT_ADDITIONAL_PUBLIC_JWKS` and restart.
+
 ### Rules (optional; the same meaning as on the Worker)
 
 | Setting | Values | Effect |
@@ -219,9 +250,9 @@ reboots itself, this is the reminder; 0 turns it off).
 
 Cloudflare does not show a Worker secret once it is set. Two values exist only there:
 
-- `JWT_PRIVATE_JWK`. If the owner kept no copy, a new key is the way: put the new key on the server,
-  and publish both public keys for a day by having DoeDesk Connect accept both. Connect is not
-  deployed today, so nothing verifies these tokens yet and a new key breaks nothing.
+- `JWT_PRIVATE_JWK`, as the Worker held it. If the server's copy is ever lost, make a new key:
+  "Changing the signing key" above, starting at step 2. Tokens then fail for the minutes it
+  takes the relay to read the new list.
 
 Everything else on the list is in the password manager or is made new at the switch.
 

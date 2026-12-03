@@ -61,6 +61,10 @@ const PASSED_TO_HANDLERS = [
   "WORKER_OPEN",
   "AUTHENTICA_API_KEY",
   "JWT_PRIVATE_JWK",
+  "JWT_ADDITIONAL_PUBLIC_JWKS",
+  // DoeDesk Connect's relay (src/connect.ts).
+  "RELAY_ADMIN_URL",
+  "RELAY_ADMIN_SECRET",
   "ADMIN_KEY",
   "EXPOSE_LOGIN_SECRETS",
   "REQUIRE_ACCEPTANCE",
@@ -117,7 +121,26 @@ export const readConfig = (source: Readonly<Record<string, string | undefined>>)
   } catch {
     problems.push("JWT_PRIVATE_JWK is not set, or is not JSON");
   }
+  if (vars.JWT_ADDITIONAL_PUBLIC_JWKS !== undefined) {
+    // Public halves only: a private key pasted here by mistake must not start the server.
+    const isPublicKey = (key: unknown): boolean => {
+      const { kty, crv, x, y, d } = (typeof key === "object" && key !== null ? key : {}) as Record<string, unknown>;
+      return kty === "EC" && crv === "P-256" && typeof x === "string" && typeof y === "string" && d === undefined;
+    };
+    try {
+      const listed = JSON.parse(vars.JWT_ADDITIONAL_PUBLIC_JWKS) as unknown;
+      const keys = Array.isArray(listed) ? listed : (listed as { keys?: unknown } | null)?.keys;
+      if (!Array.isArray(keys) || !keys.every(isPublicKey)) problems.push("JWT_ADDITIONAL_PUBLIC_JWKS must be a JSON list of ES256 public keys as JWKs, with no private part");
+    } catch {
+      problems.push("JWT_ADDITIONAL_PUBLIC_JWKS is not JSON");
+    }
+  }
   if ((vars.ADMIN_KEY ?? "").length < 24) problems.push("ADMIN_KEY must be at least 24 characters");
+  // DoeDesk Connect's relay is optional. Half a setting is a mistake: deletions would not reach it.
+  if (vars.RELAY_ADMIN_URL !== undefined || vars.RELAY_ADMIN_SECRET !== undefined) {
+    if (!/^https?:\/\/[^\s/]+/.test(vars.RELAY_ADMIN_URL ?? "")) problems.push("RELAY_ADMIN_URL must start with http:// or https:// (it is set together with RELAY_ADMIN_SECRET)");
+    if ((vars.RELAY_ADMIN_SECRET ?? "").length < 32) problems.push("RELAY_ADMIN_SECRET must be at least 32 characters (it is set together with RELAY_ADMIN_URL)");
+  }
 
   // Detection and reading have one place to go: the engine.
   if ((vars.ENGINE_URL ?? "") === "") problems.push("ENGINE_URL (the detection and reading engine) is not set");

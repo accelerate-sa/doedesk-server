@@ -16,6 +16,7 @@
  * a Worker invocation may make; each statement may bind 100 values and run for 30 seconds. A run
  * makes about 20 queries, and the statements that name accounts bind 40 at a time.
  */
+import { deliverConnectErasures } from "./connect.ts";
 import { daysBefore, type Env, monthsBefore } from "./http.ts";
 import {
   ACCEPTANCE_YEARS_AFTER_CLOSURE,
@@ -35,6 +36,8 @@ import { DAILY_RETENTION_DAYS, rollUpUsage, utcDay, utcMonth } from "./usage.ts"
 
 /** Unused accounts deleted in one night. More than this wait for the next night. */
 const ACCOUNTS_PER_RUN = 400;
+/** Deleted accounts DoeDesk Connect is asked to erase in one night: tonight's, and any that waited. */
+const CONNECT_ERASURES_PER_RUN = 1000;
 
 interface Rule {
   readonly id: string;
@@ -131,6 +134,18 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
           .all<{ id: string }>();
         const ids = found.results.map((row) => row.id);
         if (ids.length > 0) await db.batch(accountDeletionStatements(env, ids, iso(now)));
+      },
+    },
+    {
+      // After the rule above, so the accounts deleted tonight are erased at the relay tonight.
+      id: "connect_erasures",
+      what: "Deleted accounts that DoeDesk Connect has yet to erase",
+      kept: "Until DoeDesk Connect confirms; asked again every night",
+      count: db.prepare("SELECT COUNT(*) AS n FROM connect_erasures"),
+      apply: async () => {
+        const { waiting } = await deliverConnectErasures(env, CONNECT_ERASURES_PER_RUN);
+        // A count, so the run is reported as failed and someone looks: an erasure is owed.
+        if (waiting !== 0) throw new Error(waiting < 0 ? "could not be checked" : `${waiting} not confirmed by DoeDesk Connect`);
       },
     },
     {

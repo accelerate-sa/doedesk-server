@@ -32,19 +32,19 @@ interface PublishedDocument {
 
 export const LEGAL = {
   terms: {
-    version: "1.3",
+    version: "1.5",
     required: "1.3",
-    published: ["1.1", "1.2", "1.3"],
-    effective: "2026-11-25",
-    sha256: { en: "1cf7e580599de949eb58d530e7f749c3fd90d33ea7964649dab8b11032c0b154", ar: "249f39b5484aebf4c37297007464b724f1247dc639ae8a541b4bb5f3c0626c98" },
+    published: ["1.1", "1.2", "1.3", "1.4", "1.5"],
+    effective: "2026-12-04",
+    sha256: { en: "d113999bfc498a2a37e49ac9cff19e96632265d0ebb4f73060604d57db396489", ar: "14ae37a6bea9e375bfa656cb46c34d93ffc47809eb45d315e828e3efa0f95b9b" },
     url: { en: `${SITE_ORIGIN}/terms`, ar: `${SITE_ORIGIN}/ar/terms` },
   },
   privacy: {
-    version: "1.3",
+    version: "1.5",
     required: "1.3",
-    published: ["1.1", "1.2", "1.3"],
-    effective: "2026-11-25",
-    sha256: { en: "300d3a2cdcf42d4ba7c837fb907be8ea12daf9f680c3ba1c49632e6fad71a5d1", ar: "f0c2822d340ef1a6aaaa0ce67cbcb6fe430053cfb5565ff30b32a1fb5a3218f1" },
+    published: ["1.1", "1.2", "1.3", "1.4", "1.5"],
+    effective: "2026-12-04",
+    sha256: { en: "6945e4d4429b4714b7bb2e48902fec667bd26219b47ca37516a30b7241e8caf5", ar: "7019a038d91fc7ea46ee04bdd8d5f9ced6f0efd8ac4cccafc12f09149a57fc6a" },
     url: { en: `${SITE_ORIGIN}/privacy`, ar: `${SITE_ORIGIN}/ar/privacy` },
   },
 } as const satisfies Record<"terms" | "privacy", PublishedDocument>;

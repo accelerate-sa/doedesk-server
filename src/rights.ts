@@ -14,12 +14,17 @@
  * only the account's internal identifier, which the deletion confirmation gives to the person and
  * the rights log keeps. Everything else tied to the account is deleted in the same step.
  *
+ * Held elsewhere under the account: what DoeDesk Connect's relay keeps for it (linked computers and
+ * devices). The deletion notes the account as waiting to be erased there, in the same step, and
+ * the relay is asked until it confirms (connect.ts).
+ *
  * Not tied to the account, so not found by deleting it: usage data from the app (it carries an
  * installation identifier, never the account; the owner deletes it by that identifier), mail the
  * person sent (kept by its own rule), and this log's own entry for the deletion.
  */
 import { acceptanceStatus } from "./acceptance.ts";
 import { authenticate, bearerToken } from "./accounts.ts";
+import { connectErasureStatements, connectRecords, deliverConnectErasures } from "./connect.ts";
 import { ApiError, daysBefore, type Env, json, nowIso, rateLimit, sha256Hex } from "./http.ts";
 import { ACCEPTANCE_YEARS_AFTER_CLOSURE, DELETE_NEEDS_SIGN_IN_WITHIN_MINUTES, DELETION_RECEIPT_DAYS } from "./periods.ts";
 import { extension } from "./extension.ts";
@@ -59,6 +64,9 @@ export const logRightsRequest = (env: Env, entry: RightsEntry, handledAt = nowIs
 
 /** Accounts per statement. Each statement binds an identifier at most twice; D1 allows 100 bindings. */
 const ACCOUNTS_PER_STATEMENT = 40;
+
+/** A deletion tells DoeDesk Connect at once, and takes along a few that were still waiting. */
+const ERASURES_SENT_WITH_A_DELETION = 5;
 
 /** Until when the acceptance record of an account closed at `closedAt` is kept. */
 export const acceptanceKeptUntil = (closedAt: string): string => {
@@ -104,6 +112,8 @@ export const accountDeletionStatements = (env: Env, accountIds: ReadonlyArray<st
       ).bind(closedAt, ...ids),
       // What a layer beside the service holds about the accounts (src/extension.ts).
       ...(extension().deletionStatements?.(env, ids) ?? []),
+      // What DoeDesk Connect's relay holds is erased there; until it confirms, the account waits here.
+      ...connectErasureStatements(env, ids, marks, closedAt),
       // Last: the account, with the number or address and the onboarding answers.
       env.DB.prepare(`DELETE FROM users WHERE id IN (${marks})`).bind(...ids),
     );
@@ -142,6 +152,7 @@ export const deleteAccountForOwner = async (env: Env, accountId: string): Promis
     ...accountDeletionStatements(env, [accountId], deletedAt),
     logRightsRequest(env, { type: "deletion", channel: "email", outcome: "done", accountId }, deletedAt),
   ]);
+  await deliverConnectErasures(env, ERASURES_SENT_WITH_A_DELETION);
   return confirmation(accountId, deletedAt, acceptanceKeptUntil(deletedAt));
 };
 
@@ -189,6 +200,7 @@ export const deleteMe = async (request: Request, env: Env): Promise<Response> =>
       "INSERT INTO deletion_receipts (token_hash, account_id, deleted_at, kept_until, expires_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (token_hash) DO NOTHING",
     ).bind(tokenHash, accountId, deletedAt, keptUntil, daysBefore(-DELETION_RECEIPT_DAYS).toISOString()),
   ]);
+  await deliverConnectErasures(env, ERASURES_SENT_WITH_A_DELETION);
   return json(confirmation(accountId, deletedAt, keptUntil));
 };
 
@@ -249,6 +261,7 @@ export const exportAccount = async (env: Env, accountId: string, currentTokenHas
   const rows = (result: D1Result<Record<string, unknown>> | undefined) => result?.results ?? [];
   return {
     ...((await extension().exportAccount?.(env, accountId)) ?? {}),
+    ...(await connectRecords(env, accountId)),
     exportedAt: nowIso(),
     about: "Everything DoeDesk Cloud holds about this account. Times are UTC. See https://doedesk.com/privacy.",
     account: {
