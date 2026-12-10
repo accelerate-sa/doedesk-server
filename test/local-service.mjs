@@ -142,7 +142,10 @@ export const startEngineStub = async () => {
           height: 792,
           unit: "pixel",
           spans: [{ offset: 0, length: content.length }],
-          words: [{ content: "Hello", polygon: [10, 20, 60, 20, 60, 40, 10, 40], span: { offset: 0, length: 5 }, confidence: 0.99 }],
+          words: [
+            { content: "Hello", polygon: [10, 20, 60, 20, 60, 40, 10, 40], span: { offset: 0, length: 5 }, confidence: 0.99 },
+            { content: "World", polygon: [65, 20, 120, 20, 120, 40, 65, 40], span: { offset: 6, length: 5 }, confidence: 0.99 },
+          ],
           lines: [{ content, polygon: [10, 20, 120, 20, 120, 40, 10, 40], spans: [{ offset: 0, length: content.length }] }],
         };
         return send(200, {

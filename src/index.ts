@@ -21,7 +21,7 @@ import { ingestBatch, ingestChoice, ingestCrash } from "./ingest.ts";
 import { legalSummary, legalVersions } from "./legal.ts";
 import { receiveMail, receiveRelayedMail } from "./mail.ts";
 import { forwardsApi, forwardToOrigin, isFrozen, isMaintenanceError, withMaintenance } from "./maintenance.ts";
-import { ocr } from "./ocr.ts";
+import { ocr, OCR_OPERATION_PATH, ocrOperation } from "./ocr.ts";
 import { confirmPage } from "./pages.ts";
 import { nightly } from "./retention.ts";
 import { deleteMe, exportMe } from "./rights.ts";
@@ -54,6 +54,8 @@ const api = async (request: Request, env: Env, url: URL): Promise<Response> => {
   if (request.method === "POST" && isAzureAnalyzePath(url.pathname)) return azureAnalyze(request, env, url);
   const analysis = AZURE_RESULT_PATH.exec(url.pathname);
   if (request.method === "GET" && analysis !== null) return azureAnalyzeResult(request, env, url, analysis[1] as string);
+  const ocrOp = OCR_OPERATION_PATH.exec(url.pathname);
+  if (request.method === "GET" && ocrOp !== null) return ocrOperation(request, env, url, ocrOp[1] as string);
   switch (route) {
     case "GET /":
       return Response.redirect("https://doedesk.com/", 302);
@@ -121,7 +123,7 @@ const api = async (request: Request, env: Env, url: URL): Promise<Response> => {
     case "POST /v1/detect":
       return detect(request, env);
     case "POST /v1/ocr":
-      return ocr(request, env);
+      return ocr(request, env, url);
     case "POST /v1/worker/chat/completions":
       return workerChat(request, env);
     case "POST /ingest/batch":

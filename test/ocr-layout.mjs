@@ -51,11 +51,15 @@ const breaksAppRules = (text, layout) => {
 };
 
 const TOKEN = "dd_test_ocr_layout";
+const TOKEN_B = "dd_test_ocr_layout_other";
 const person = "00000000-0000-4000-a000-0000000000b7";
+const personB = "00000000-0000-4000-a000-0000000000b8";
 const now = new Date().toISOString();
 const seedSql = [
   `INSERT INTO users (id, email, created_at, country, signup_method) VALUES ('${person}', 'layout@seeded.example', '${now}', 'SA', 'email');`,
+  `INSERT INTO users (id, email, created_at, country, signup_method) VALUES ('${personB}', 'other@seeded.example', '${now}', 'SA', 'email');`,
   `INSERT INTO sessions (token_hash, user_id, client, device, created_at, last_used_at, signed_in_at) VALUES ('${sha256Hex(TOKEN)}', '${person}', 'desktop', 'Test Mac', '${now}', '${now}', '${now}');`,
+  `INSERT INTO sessions (token_hash, user_id, client, device, created_at, last_used_at, signed_in_at) VALUES ('${sha256Hex(TOKEN_B)}', '${personB}', 'desktop', 'Other Mac', '${now}', '${now}', '${now}');`,
 ].join("\n");
 
 // The rules themselves, on the recorded reading and on readings that must fail them.
@@ -106,6 +110,41 @@ try {
   expect("asking where the words are needs a sign-in, like any reading", anonymous.status === 401, anonymous.status);
   const counted = service.query("SELECT SUM(ocr_files) AS files, SUM(ocr_pages) AS pages FROM usage_daily WHERE user_id = ?", person)[0];
   same("a reading with positions counts as one file and its pages, like any other", [Number(counted?.files), Number(counted?.pages)], [5, 5]);
+
+  // Async `/v1/ocr?layout=1&async=1`: submits to Document Intelligence, polls with the user's bearer token, meters once.
+  const asyncPdf = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.from("pages=3")]);
+  const submitted = await fetch(`${service.base}/v1/ocr?layout=1&async=1`, {
+    method: "POST",
+    headers: { "content-type": "application/pdf", authorization: `Bearer ${TOKEN}`, "x-forwarded-proto": "https" },
+    body: asyncPdf,
+  });
+  const opLocation = submitted.headers.get("operation-location");
+  expect(
+    "async PDF reading answers 202 with an operation-location honoring x-forwarded-proto",
+    submitted.status === 202 && typeof opLocation === "string" && opLocation.startsWith("https://") && opLocation.includes("/v1/ocr/operations/") && opLocation.endsWith("?layout=1"),
+    [submitted.status, opLocation],
+  );
+  const localOp = (opLocation ?? "").replace(/^https:/, "http:");
+  const foreignPoll = await fetch(localOp, { headers: { authorization: `Bearer ${TOKEN_B}` } });
+  expect("another account cannot poll someone else's async reading operation", foreignPoll.status === 404, foreignPoll.status);
+  const pollRunning = await fetch(localOp, { headers: { authorization: `Bearer ${TOKEN}` } });
+  expect("first poll while still running answers 202 without metering", pollRunning.status === 202, pollRunning.status);
+  const midCount = service.query("SELECT SUM(ocr_files) AS files, SUM(ocr_pages) AS pages FROM usage_daily WHERE user_id = ?", person)[0];
+  same("running async operation has not been metered yet", [Number(midCount?.files), Number(midCount?.pages)], [5, 5]);
+  const pollDone = await fetch(localOp, { headers: { authorization: `Bearer ${TOKEN}` } });
+  const doneJson = await pollDone.json();
+  expect(
+    "completed async reading answers 200 with text, pages and multi-page layout",
+    pollDone.status === 200 && doneJson?.text === "Hello World" && doneJson?.pages === 3 && doneJson?.layout?.pages?.length === 3,
+    [pollDone.status, doneJson],
+  );
+  const pollAgain = await fetch(localOp, { headers: { authorization: `Bearer ${TOKEN}` } });
+  expect("polling a completed operation again still answers 200", pollAgain.status === 200, pollAgain.status);
+  const afterAsync = service.query(
+    "SELECT SUM(ocr_files) AS files, SUM(ocr_pages) AS pages, SUM(ocr_pdf_files) AS pdf_files, SUM(ocr_pdf_pages) AS pdf_pages FROM usage_daily WHERE user_id = ?",
+    person,
+  )[0];
+  same("completed async PDF is metered once as 1 PDF file and 3 PDF pages", [Number(afterAsync?.files), Number(afterAsync?.pages), Number(afterAsync?.pdf_files), Number(afterAsync?.pdf_pages)], [6, 8, 1, 3]);
 } finally {
   await service.stop();
 }
