@@ -1,0 +1,23 @@
+{
+  "schema": "doedesk-release/1",
+  "service": "api.doedesk.com",
+  "repository": "https://github.com/accelerate-sa/doedesk-server",
+  "sequence": 7,
+  "release": "20261210T064458Z-4f330f339c67",
+  "commit": "4f330f339c677043bd70d3e1bed38290038825dc",
+  "archive": {
+    "sha256": "cd59f0aaeb135339198f3a5e220e6d1dd7baf4649de35b620b006adae8a1345a",
+    "bytes": 1044480,
+    "made": "git archive --format=tar 4f330f339c677043bd70d3e1bed38290038825dc -- server src migrations docs package.json"
+  },
+  "layer": {
+    "name": "enterprise",
+    "sha256": "9d88561e10e55d998e551c7705d55a631ea4cb79318685e229627556ac948fc0",
+    "bytes": 204800
+  },
+  "deployedAt": "2026-12-10T06:44:58Z",
+  "previous": {
+    "name": "00006-20261203T234302Z-0d05736651b6.json",
+    "sha256": "4d24d67355ea71f2dce51a001f89167710ed4aee12068e0ca722e9cc4c41b4c1"
+  }
+}
