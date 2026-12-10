@@ -12,6 +12,7 @@
 import { authenticate, changeRegion, publicAccount, saveProfile } from "./accounts.ts";
 import { adminDashboard } from "./admin.ts";
 import { AZURE_RESULT_PATH, azureAnalyze, azureAnalyzeResult, isAzureAnalyzePath } from "./azure-di.ts";
+import { azureLanguageAnalyzeText, isAzureLanguagePath } from "./azure-language.ts";
 import { acceptTerms, authOptions, confirmLink, createExtraSession, jwks, mintToken, pollEmail, signOut, startEmail, startPhone, verifyPhone } from "./auth.ts";
 import { contactPhoneConfig, revealContactPhone } from "./contact-phone.ts";
 import { detect } from "./detect.ts";
@@ -54,6 +55,7 @@ const api = async (request: Request, env: Env, url: URL): Promise<Response> => {
   if (request.method === "POST" && isAzureAnalyzePath(url.pathname)) return azureAnalyze(request, env, url);
   const analysis = AZURE_RESULT_PATH.exec(url.pathname);
   if (request.method === "GET" && analysis !== null) return azureAnalyzeResult(request, env, url, analysis[1] as string);
+  if (request.method === "POST" && isAzureLanguagePath(url.pathname)) return azureLanguageAnalyzeText(request, env, url);
   const ocrOp = OCR_OPERATION_PATH.exec(url.pathname);
   if (request.method === "GET" && ocrOp !== null) return ocrOperation(request, env, url, ocrOp[1] as string);
   switch (route) {

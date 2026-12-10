@@ -53,6 +53,7 @@ const PASSED_TO_HANDLERS = [
   "ENGINE_URL",
   "ENGINE_TOKEN",
   "DOCUMENT_INTELLIGENCE_URL",
+  "LANGUAGE_URL",
   "ENGINE_PRICE_PER_1000_UNITS",
   "ENGINE_PRICE_PER_1000_PAGES",
   // The worker that reads sealed documents (src/worker-chat.ts).
@@ -148,6 +149,9 @@ export const readConfig = (source: Readonly<Record<string, string | undefined>>)
   else if (!/^https?:\/\//.test(vars.ENGINE_URL ?? "")) problems.push("ENGINE_URL must start with http:// or https://");
   if (vars.DOCUMENT_INTELLIGENCE_URL !== undefined && !/^https?:\/\//.test(vars.DOCUMENT_INTELLIGENCE_URL)) {
     problems.push("DOCUMENT_INTELLIGENCE_URL must start with http:// or https://");
+  }
+  if (vars.LANGUAGE_URL !== undefined && !/^https?:\/\//.test(vars.LANGUAGE_URL)) {
+    problems.push("LANGUAGE_URL must start with http:// or https://");
   }
   for (const name of PRICE_SETTINGS) {
     if (vars[name] !== undefined && priceSetting(vars[name]) === undefined) problems.push(`${name} must be a number of US dollars, such as 1.25`);

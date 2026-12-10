@@ -147,7 +147,59 @@ try {
   )[0];
   same("PNG image counts as non-PDF", [Number(usageAfterPng?.files), Number(usageAfterPng?.pages), Number(usageAfterPng?.pdf_files), Number(usageAfterPng?.pdf_pages)], [3, 5, 2, 4]);
 
-  // 6. CLI create / list / revoke on server target (where DB is a local SQLite file)
+  // 6. Azure AI Language PII (/language/:analyze-text) using the same API key
+  const LANG_PATH = "/language/:analyze-text?api-version=2023-04-01";
+  const LANG_ENCODED = "/language/%3Aanalyze-text?api-version=2023-04-01&showStats=true";
+  const langBody = {
+    kind: "PiiEntityRecognition",
+    analysisInput: { documents: [{ id: "1", text: "Hello John Doe", language: "en" }] },
+    parameters: { modelVersion: "latest" },
+  };
+
+  const langNoKey = await call("POST", LANG_PATH, { body: langBody });
+  expect("language: missing API key is refused with 401", langNoKey.status === 401, langNoKey.status);
+
+  const langBadKind = await call("POST", LANG_PATH, {
+    body: { ...langBody, kind: "SentimentAnalysis" },
+    headers: { "ocp-apim-subscription-key": KEY_A },
+  });
+  expect("language: unsupported kind is refused with 400", langBadKind.status === 400 && langBadKind.json?.error?.code === "InvalidRequest", [langBadKind.status, langBadKind.json]);
+
+  const langRes = await fetch(`${service.base}${LANG_PATH}`, {
+    method: "POST",
+    headers: { "content-type": "application/json; charset=utf-8", "ocp-apim-subscription-key": KEY_A },
+    body: JSON.stringify(langBody),
+  });
+  const langJson = await langRes.json();
+  expect(
+    "language: valid key returns PII entities and strips set-cookie",
+    langRes.status === 200 &&
+      langRes.headers.get("set-cookie") === null &&
+      langJson.kind === "PiiEntityRecognitionResults" &&
+      langJson.results?.documents?.[0]?.entities?.[0]?.text === "John Doe",
+    [langRes.status, langRes.headers.get("set-cookie"), langJson],
+  );
+  expect("language: API key is never forwarded to the local container", service.engine.seen.language.at(-1)?.headers?.["ocp-apim-subscription-key"] === undefined, service.engine.seen.language.at(-1)?.headers);
+
+  const langEncodedRes = await fetch(`${service.base}${LANG_ENCODED}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "ocp-apim-subscription-key": KEY_A },
+    body: JSON.stringify(langBody),
+  });
+  const langEncodedJson = await langEncodedRes.json();
+  expect("language: %3Aanalyze-text works and passes showStats through", langEncodedRes.status === 200 && langEncodedJson.results?.statistics?.transactionsCount === 1, [langEncodedRes.status, langEncodedJson]);
+
+  const detectUsage = service.query(
+    "SELECT SUM(detect_requests) AS reqs, SUM(detect_texts) AS texts, SUM(detect_characters) AS chars, SUM(detect_records) AS recs, SUM(detect_entities) AS ents FROM usage_daily WHERE user_id = ?",
+    PERSON_A,
+  )[0];
+  same(
+    "language: both PII calls are metered accurately",
+    [Number(detectUsage?.reqs), Number(detectUsage?.texts), Number(detectUsage?.chars), Number(detectUsage?.recs), Number(detectUsage?.ents)],
+    [2, 2, 28, 2, 2],
+  );
+
+  // 7. CLI create / list / revoke on server target (where DB is a local SQLite file)
   if (service.databaseFile !== undefined) {
     const cliEnv = { ...process.env, DOEDESK_DATABASE: service.databaseFile };
     const createdKey = execFileSync("bun", ["server/ocr-api-key.ts", "create", "bob@seeded.example", "CLI Key"], { cwd: ROOT, env: cliEnv, encoding: "utf8" }).trim();

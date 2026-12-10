@@ -78,7 +78,7 @@ export const ENGINE_TOKEN = "stub-engine-token";
  *           that is not a layout at all. Not asked, it never adds one.
  */
 export const startEngineStub = async () => {
-  const seen = { detect: [], ocr: [], azure: [], authorization: new Set() };
+  const seen = { detect: [], ocr: [], azure: [], language: [], authorization: new Set() };
   const azureOperations = new Map();
   const oneWord = { pages: [{ page: 1, width: 800, height: 600, unit: "pixel", angle: 0, words: [{ text: "text", polygon: [10, 20, 60, 20, 60, 40, 10, 40], confidence: 0.98, offset: 0, length: 4 }], lines: [{ polygon: [10, 20, 60, 20, 60, 40, 10, 40], offset: 0, length: 4 }] }], handwritten: [] };
   const server = createServer(async (request, response) => {
@@ -117,6 +117,36 @@ export const startEngineStub = async () => {
         );
       }
       const azureUrl = new URL(request.url, "http://engine");
+      if (request.method === "POST" && azureUrl.pathname === "/language/:analyze-text") {
+        const parsed = JSON.parse(body.toString("utf8"));
+        const docs = parsed.analysisInput?.documents ?? [];
+        const showStats = azureUrl.searchParams.get("showStats") === "true";
+        seen.language.push({ query: azureUrl.search, headers: request.headers, kind: parsed.kind, documents: docs.length });
+        const resultsDocs = docs.map((doc) => {
+          const idx = doc.text.indexOf("John Doe");
+          const entities = idx === -1 ? [] : [{ text: "John Doe", category: "Person", offset: idx, length: 8, confidenceScore: 0.99 }];
+          return {
+            id: doc.id,
+            redactedText: idx === -1 ? doc.text : doc.text.replace("John Doe", "********"),
+            entities,
+            warnings: [],
+            ...(showStats ? { statistics: { charactersCount: doc.text.length, transactionsCount: Math.max(1, Math.ceil(doc.text.length / 1000)) } } : {}),
+          };
+        });
+        return send(
+          200,
+          {
+            kind: "PiiEntityRecognitionResults",
+            results: {
+              ...(showStats ? { statistics: { documentsCount: docs.length, validDocumentsCount: docs.length, erroneousDocumentsCount: 0, transactionsCount: resultsDocs.reduce((n, d) => n + d.statistics.transactionsCount, 0) } } : {}),
+              documents: resultsDocs,
+              errors: [],
+              modelVersion: "2025-11-01",
+            },
+          },
+          { "set-cookie": ".AspNetCore.Mvc.CookieTempDataProvider=; path=/; httponly" },
+        );
+      }
       if (request.method === "POST" && azureUrl.pathname === "/documentintelligence/documentModels/prebuilt-read:analyze") {
         const contentType = String(request.headers["content-type"] ?? "").split(";", 1)[0].trim().toLowerCase();
         const source = contentType === "application/json" ? Buffer.from(JSON.parse(body.toString("utf8")).base64Source, "base64") : body;
@@ -393,6 +423,7 @@ export const startServerService = async ({ seedSql, vars = {}, runtime = TARGET 
     ENGINE_URL: engine.origin,
     ENGINE_TOKEN,
     DOCUMENT_INTELLIGENCE_URL: engine.origin,
+    LANGUAGE_URL: engine.origin,
     AUTHENTICA_API_KEY: "stub",
     ...vars,
   };
@@ -475,7 +506,7 @@ export const startWorkerService = async ({ seedSql, vars = {}, host = "api.doede
       `JWT_PRIVATE_JWK='${JSON.stringify({ ...privateKey.export({ format: "jwk" }), kid: "test" })}'`,
       "AUTHENTICA_API_KEY=stub",
       // A test may point the service at an engine of its own.
-      ...Object.entries({ ENGINE_URL: engine.origin, ENGINE_TOKEN, DOCUMENT_INTELLIGENCE_URL: engine.origin, ...vars }).map(([name, value]) => `${name}=${value}`),
+      ...Object.entries({ ENGINE_URL: engine.origin, ENGINE_TOKEN, DOCUMENT_INTELLIGENCE_URL: engine.origin, LANGUAGE_URL: engine.origin, ...vars }).map(([name, value]) => `${name}=${value}`),
       "",
     ].join("\n"),
   );

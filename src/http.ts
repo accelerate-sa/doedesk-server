@@ -61,6 +61,8 @@ export interface Env extends WorkerRegionEnv {
   readonly ENGINE_TOKEN?: string;
   /** Native Document Intelligence Read container used by the Azure-compatible API proxy. */
   readonly DOCUMENT_INTELLIGENCE_URL?: string;
+  /** Native Azure AI Language PII container used by the Azure-compatible Language API proxy. */
+  readonly LANGUAGE_URL?: string;
   /**
    * What the engine costs, in US dollars, per 1,000 engine units and per 1,000 pages read, for the
    * owner's estimate of what each account's use costs (cost.ts). Unset: no cost is shown anywhere.

@@ -92,6 +92,7 @@ const passThrough = (response: Response, operationLocation?: string): Response =
   headers.delete("content-length");
   headers.delete("transfer-encoding");
   headers.delete("connection");
+  headers.delete("set-cookie");
   for (const [name, value] of Object.entries(CORS_HEADERS)) headers.set(name, value);
   headers.set("cache-control", "no-store");
   if (operationLocation !== undefined) headers.set("operation-location", operationLocation);

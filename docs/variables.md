@@ -36,6 +36,7 @@ and no fallback; when the engine is down, detection and reading fail.
 | `ENGINE_URL` | Required. The engine on this machine: `http://127.0.0.1:8080` | Typed |
 | `ENGINE_TOKEN` | Sent to the engine as a bearer token, if it was started with a token | The same value as the engine's |
 | `DOCUMENT_INTELLIGENCE_URL` | Optional. Local Document Intelligence Read container (`http://127.0.0.1:5002`) for the Azure-compatible API (`prebuilt-read`) | Typed |
+| `LANGUAGE_URL` | Optional. Local Azure AI Language PII container (`http://127.0.0.1:5001`) for the Azure-compatible Language API (`PiiEntityRecognition`) | Typed |
 | `ENGINE_PRICE_PER_1000_UNITS` | Optional. What the engine costs, in US dollars, per 1,000 engine units (the units of work the engine reports for each detection call). For the owner's dashboard only | The operator's own figure |
 | `ENGINE_PRICE_PER_1000_PAGES` | Optional. The same per 1,000 pages read | As above |
 
