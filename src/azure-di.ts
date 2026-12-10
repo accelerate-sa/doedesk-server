@@ -6,10 +6,9 @@
  * unchanged. Only the operation-location origin is rewritten, and only counts are kept here.
  */
 import { requireAccepted } from "./acceptance.ts";
-import { authenticateOcrApiKey, type Account } from "./accounts.ts";
-import { extension } from "./extension.ts";
+import { authenticateOcrApiKey } from "./accounts.ts";
 import { ApiError, CORS_HEADERS, type Env, nowIso } from "./http.ts";
-import { meter, meterQuietly, MONTHLY_OCR_PAGES, quotaExceeded, readUsage } from "./usage.ts";
+import { meter, meterQuietly } from "./usage.ts";
 
 const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 export const AZURE_ANALYZE_PATH = "/documentintelligence/documentModels/prebuilt-read:analyze";
@@ -61,19 +60,6 @@ const documentInput = async (request: Request): Promise<DocumentInput> => {
   return { body, bytes, pdf };
 };
 
-const checkAllowance = async (env: Env, account: Account): Promise<void> => {
-  const who = { userId: account.userId, client: "azure-di" };
-  const shared = await extension().allowance?.(env, { ...account, client: "server" }, "ocr");
-  if (shared?.refusal !== undefined) {
-    await meterQuietly(env, who, { ocr_refused: 1 });
-    throw shared.refusal;
-  }
-  if (shared == null && (await readUsage(env, account.userId)).ocrPages >= MONTHLY_OCR_PAGES) {
-    await meterQuietly(env, who, { ocr_refused: 1 });
-    throw quotaExceeded();
-  }
-};
-
 const endpoint = (env: Env, url: URL): string => {
   const base = (env.DOCUMENT_INTELLIGENCE_URL ?? "").trim().replace(/\/+$/, "");
   if (base === "") throw new ApiError(503, "ServiceUnavailable", "Document Intelligence Read is not configured.");
@@ -110,7 +96,6 @@ const forward = async (url: string, init?: RequestInit): Promise<Response> => {
 export const azureAnalyze = async (request: Request, env: Env, url: URL): Promise<Response> => {
   const account = await authenticateOcrApiKey(request, env);
   await requireAccepted(env, account.userId);
-  await checkAllowance(env, account);
   const input = await documentInput(request);
   const who = { userId: account.userId, client: "azure-di" };
   let submitted: Response;

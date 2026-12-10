@@ -6,10 +6,9 @@
  * Only usage counts are kept here.
  */
 import { requireAccepted } from "./acceptance.ts";
-import { authenticateOcrApiKey, type Account } from "./accounts.ts";
-import { extension } from "./extension.ts";
+import { authenticateOcrApiKey } from "./accounts.ts";
 import { ApiError, CORS_HEADERS, type Env } from "./http.ts";
-import { meter, meterQuietly, MONTHLY_DETECT_CHARACTERS, quotaExceeded, readUsage } from "./usage.ts";
+import { meter, meterQuietly } from "./usage.ts";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 export const AZURE_LANGUAGE_PATH = "/language/:analyze-text";
@@ -61,19 +60,6 @@ const languageInput = async (request: Request): Promise<LanguageInput> => {
   return { body, texts, characters };
 };
 
-const checkAllowance = async (env: Env, account: Account, characters: number): Promise<void> => {
-  const who = { userId: account.userId, client: "azure-language" };
-  const shared = await extension().allowance?.(env, { ...account, client: "server" }, "detect");
-  if (shared?.refusal !== undefined) {
-    await meterQuietly(env, who, { detect_refused: 1 });
-    throw shared.refusal;
-  }
-  if (shared == null && (await readUsage(env, account.userId)).detectCharacters + characters > MONTHLY_DETECT_CHARACTERS) {
-    await meterQuietly(env, who, { detect_refused: 1 });
-    throw quotaExceeded();
-  }
-};
-
 const endpoint = (env: Env, url: URL): string => {
   const base = (env.LANGUAGE_URL ?? "").trim().replace(/\/+$/, "");
   if (base === "") throw new ApiError(503, "ServiceUnavailable", "Azure AI Language PII is not configured.");
@@ -102,7 +88,6 @@ export const azureLanguageAnalyzeText = async (request: Request, env: Env, url: 
   const account = await authenticateOcrApiKey(request, env);
   await requireAccepted(env, account.userId);
   const input = await languageInput(request);
-  await checkAllowance(env, account, input.characters);
   const who = { userId: account.userId, client: "azure-language" };
 
   let upstream: Response;

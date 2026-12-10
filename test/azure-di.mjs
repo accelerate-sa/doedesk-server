@@ -36,6 +36,7 @@ const seedSql = [
   `INSERT INTO users (id, email, created_at, country, signup_method) VALUES ('${PERSON_B}', 'bob@seeded.example', '${now}', 'SA', 'email');`,
   `INSERT INTO ocr_api_keys (key_hash, key_prefix, user_id, name, created_at) VALUES ('${sha256Hex(KEY_A)}', '${KEY_A.slice(0, 14)}', '${PERSON_A}', 'Alice SDK', '${now}');`,
   `INSERT INTO ocr_api_keys (key_hash, key_prefix, user_id, name, created_at) VALUES ('${sha256Hex(KEY_B)}', '${KEY_B.slice(0, 14)}', '${PERSON_B}', 'Bob SDK', '${now}');`,
+  `INSERT INTO usage_daily (user_id, day, client, ocr_pages, detect_characters) VALUES ('${PERSON_B}', '${now.slice(0, 10)}', 'desktop', 999999, 99999999);`,
   `INSERT INTO ocr_api_keys (key_hash, key_prefix, user_id, name, created_at, revoked_at) VALUES ('${sha256Hex(KEY_REVOKED)}', '${KEY_REVOKED.slice(0, 14)}', '${PERSON_A}', 'Revoked', '${now}', '${now}');`,
 ].join("\n");
 
@@ -199,7 +200,21 @@ try {
     [2, 2, 28, 2, 2],
   );
 
-  // 7. CLI create / list / revoke on server target (where DB is a local SQLite file)
+  // 7. No quota enforcement on API key routes (Bob is far over DoeDesk's monthly OCR and detect quotas)
+  const overQuotaOcr = await fetch(`${service.base}${ANALYZE}`, {
+    method: "POST",
+    headers: { "content-type": "image/png", "ocp-apim-subscription-key": KEY_B },
+    body: PNG_BYTES,
+  });
+  expect("API key OCR route does not enforce monthly quotas", overQuotaOcr.status === 202, overQuotaOcr.status);
+  const overQuotaLang = await fetch(`${service.base}${LANG_PATH}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "ocp-apim-subscription-key": KEY_B },
+    body: JSON.stringify(langBody),
+  });
+  expect("API key Language route does not enforce monthly quotas", overQuotaLang.status === 200, overQuotaLang.status);
+
+  // 8. CLI create / list / revoke on server target (where DB is a local SQLite file)
   if (service.databaseFile !== undefined) {
     const cliEnv = { ...process.env, DOEDESK_DATABASE: service.databaseFile };
     const createdKey = execFileSync("bun", ["server/ocr-api-key.ts", "create", "bob@seeded.example", "CLI Key"], { cwd: ROOT, env: cliEnv, encoding: "utf8" }).trim();
