@@ -11,6 +11,7 @@
  */
 import { authenticate, changeRegion, publicAccount, saveProfile } from "./accounts.ts";
 import { adminDashboard } from "./admin.ts";
+import { AZURE_RESULT_PATH, azureAnalyze, azureAnalyzeResult, isAzureAnalyzePath } from "./azure-di.ts";
 import { acceptTerms, authOptions, confirmLink, createExtraSession, jwks, mintToken, pollEmail, signOut, startEmail, startPhone, verifyPhone } from "./auth.ts";
 import { contactPhoneConfig, revealContactPhone } from "./contact-phone.ts";
 import { detect } from "./detect.ts";
@@ -50,6 +51,9 @@ const api = async (request: Request, env: Env, url: URL): Promise<Response> => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
   // PostHog clients post to `/batch/`; accept the path with or without the slash.
   const route = `${request.method} ${url.pathname.replace(/(.)\/$/, "$1")}`;
+  if (request.method === "POST" && isAzureAnalyzePath(url.pathname)) return azureAnalyze(request, env, url);
+  const analysis = AZURE_RESULT_PATH.exec(url.pathname);
+  if (request.method === "GET" && analysis !== null) return azureAnalyzeResult(request, env, url, analysis[1] as string);
   switch (route) {
     case "GET /":
       return Response.redirect("https://doedesk.com/", 302);

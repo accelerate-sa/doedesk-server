@@ -68,6 +68,7 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
   const acceptancesClosedBefore = iso(monthsBefore(ACCEPTANCE_YEARS_AFTER_CLOSURE * 12, now));
   const rightsLogBefore = iso(monthsBefore(RIGHTS_LOG_YEARS * 12, now));
   const dailyUsageBefore = `${utcMonth(daysBefore(DAILY_RETENTION_DAYS, now))}-01`;
+  const operationsBefore = iso(daysBefore(1, now));
 
   // Counters sit in fixed windows of a minute, an hour or a day; `bucket` is the window's number.
   const oldestBucket = (windowSeconds: number): string =>
@@ -121,6 +122,13 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
           .bind(sessionsBefore, sessionsBefore, sessionsBefore),
         db.prepare("DELETE FROM sessions WHERE last_used_at < ?").bind(sessionsBefore),
       ]),
+    },
+    {
+      id: "ocr_operations",
+      what: "Document Intelligence operation ownership and metering records",
+      kept: "1 day after submission",
+      count: db.prepare("SELECT COUNT(*) AS n FROM ocr_operations WHERE created_at < ?").bind(operationsBefore),
+      apply: batch([db.prepare("DELETE FROM ocr_operations WHERE created_at < ?").bind(operationsBefore)]),
     },
     {
       id: "accounts",

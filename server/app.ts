@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import worker from "../src/index.ts";
+import { isAzureAnalyzePath } from "../src/azure-di.ts";
 import { engineHealth } from "../src/engine.ts";
 import type { Env } from "../src/http.ts";
 import { ACCOUNT_REGIONS, workerUpstream } from "../src/worker-regions.ts";
@@ -243,7 +244,7 @@ export const createApp = (dependencies: AppDependencies): App => {
 
     // Each file being read is held in memory while the reader works. A bound keeps a burst of large
     // files from taking the machine's memory; past it the app is told to try again.
-    const isReading = request.method === "POST" && url.pathname === "/v1/ocr";
+    const isReading = request.method === "POST" && (url.pathname === "/v1/ocr" || isAzureAnalyzePath(url.pathname));
     if (isReading) {
       if (reading >= config.readingAtOnce) {
         return jsonResponse({ error: { code: "busy", message: "DoeDesk Cloud is reading other documents. Try again in a moment." } }, 503, {

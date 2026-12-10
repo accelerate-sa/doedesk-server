@@ -59,6 +59,8 @@ export interface Env extends WorkerRegionEnv {
   readonly ENGINE_URL?: string;
   /** Sent to the engine as a bearer token, when it asks for one. */
   readonly ENGINE_TOKEN?: string;
+  /** Native Document Intelligence Read container used by the Azure-compatible API proxy. */
+  readonly DOCUMENT_INTELLIGENCE_URL?: string;
   /**
    * What the engine costs, in US dollars, per 1,000 engine units and per 1,000 pages read, for the
    * owner's estimate of what each account's use costs (cost.ts). Unset: no cost is shown anywhere.
@@ -125,9 +127,9 @@ export class ApiError extends Error {
 export const CORS_HEADERS: Record<string, string> = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-  "access-control-allow-headers": "authorization, content-type",
-  // "Try again in N seconds" is a header a browser hides from a page unless it is named here.
-  "access-control-expose-headers": "retry-after",
+  "access-control-allow-headers": "authorization, content-type, ocp-apim-subscription-key",
+  // SDKs and browsers need the operation address and the service's retry guidance.
+  "access-control-expose-headers": "operation-location, retry-after",
   "access-control-max-age": "86400",
 };
 

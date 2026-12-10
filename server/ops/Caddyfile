@@ -38,9 +38,9 @@
 {$DOEDESK_SITE:api.doedesk.com} {
 	import tls_{$DOEDESK_TLS:public}
 
-	# A document may be 20 MB (the API's own limit). Anything larger is refused before it is read.
+	# A document may be 20 MB (the API's own limit); base64Source expands it by four thirds.
 	request_body {
-		max_size 21MB
+		max_size 28MB
 	}
 
 	header {

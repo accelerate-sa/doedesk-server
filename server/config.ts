@@ -52,6 +52,7 @@ export interface ServerConfig {
 const PASSED_TO_HANDLERS = [
   "ENGINE_URL",
   "ENGINE_TOKEN",
+  "DOCUMENT_INTELLIGENCE_URL",
   "ENGINE_PRICE_PER_1000_UNITS",
   "ENGINE_PRICE_PER_1000_PAGES",
   // The worker that reads sealed documents (src/worker-chat.ts).
@@ -145,6 +146,9 @@ export const readConfig = (source: Readonly<Record<string, string | undefined>>)
   // Detection and reading have one place to go: the engine.
   if ((vars.ENGINE_URL ?? "") === "") problems.push("ENGINE_URL (the detection and reading engine) is not set");
   else if (!/^https?:\/\//.test(vars.ENGINE_URL ?? "")) problems.push("ENGINE_URL must start with http:// or https://");
+  if (vars.DOCUMENT_INTELLIGENCE_URL !== undefined && !/^https?:\/\//.test(vars.DOCUMENT_INTELLIGENCE_URL)) {
+    problems.push("DOCUMENT_INTELLIGENCE_URL must start with http:// or https://");
+  }
   for (const name of PRICE_SETTINGS) {
     if (vars[name] !== undefined && priceSetting(vars[name]) === undefined) problems.push(`${name} must be a number of US dollars, such as 1.25`);
   }
@@ -192,8 +196,8 @@ export const readConfig = (source: Readonly<Record<string, string | undefined>>)
     geoMaxAgeDays: number("DOEDESK_GEO_MAX_AGE_DAYS", 100, 1, 3650),
     trustedProxies: get("DOEDESK_TRUSTED_PROXIES").split(/[\s,]+/).filter((entry) => entry !== ""),
     forwardSecret: get("FORWARD_SECRET"),
-    // A document may be 20 MB; a megabyte more for anything around it.
-    maxBodyBytes: number("DOEDESK_MAX_BODY_BYTES", 21 * 1024 * 1024, 1024, 1024 * 1024 * 1024),
+    // A document may be 20 MB; base64Source needs four thirds of that, plus JSON around it.
+    maxBodyBytes: number("DOEDESK_MAX_BODY_BYTES", 28 * 1024 * 1024, 1024, 1024 * 1024 * 1024),
     readingAtOnce: number("DOEDESK_READING_AT_ONCE", 4, 1, 64),
     shutdownSeconds: number("DOEDESK_SHUTDOWN_SECONDS", 130, 1, 600),
     testHooks,

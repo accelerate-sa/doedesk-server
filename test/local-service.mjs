@@ -12,7 +12,7 @@
 // env file (which stops it loading `.dev.vars`), and the server its own environment, made up for
 // the run and deleted with it.
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -78,7 +78,8 @@ export const ENGINE_TOKEN = "stub-engine-token";
  *           that is not a layout at all. Not asked, it never adds one.
  */
 export const startEngineStub = async () => {
-  const seen = { detect: [], ocr: [], authorization: new Set() };
+  const seen = { detect: [], ocr: [], azure: [], authorization: new Set() };
+  const azureOperations = new Map();
   const oneWord = { pages: [{ page: 1, width: 800, height: 600, unit: "pixel", angle: 0, words: [{ text: "text", polygon: [10, 20, 60, 20, 60, 40, 10, 40], confidence: 0.98, offset: 0, length: 4 }], lines: [{ polygon: [10, 20, 60, 20, 60, 40, 10, 40], offset: 0, length: 4 }] }], handwritten: [] };
   const server = createServer(async (request, response) => {
     const send = (status, value, headers = {}) => {
@@ -114,6 +115,50 @@ export const startEngineStub = async () => {
           },
           reported,
         );
+      }
+      const azureUrl = new URL(request.url, "http://engine");
+      if (request.method === "POST" && azureUrl.pathname === "/documentintelligence/documentModels/prebuilt-read:analyze") {
+        const contentType = String(request.headers["content-type"] ?? "").split(";", 1)[0].trim().toLowerCase();
+        const source = contentType === "application/json" ? Buffer.from(JSON.parse(body.toString("utf8")).base64Source, "base64") : body;
+        const id = randomUUID();
+        azureOperations.set(id, { source, polls: 0, stringIndexType: azureUrl.searchParams.get("stringIndexType") ?? "textElements" });
+        seen.azure.push({ kind: "analyze", id, headers: request.headers, bytes: body.length, decodedBytes: source.length });
+        if (source.includes(Buffer.from("[[unreadable]]"))) return send(400, { error: { code: "InvalidDocument", message: "The document could not be read." } });
+        return send(202, null, { "operation-location": `http://${request.headers.host}/documentintelligence/documentModels/prebuilt-read/analyzeResults/${id}?api-version=2024-11-30`, "retry-after": "0" });
+      }
+      const azureResult = /^\/documentintelligence\/documentModels\/prebuilt-read\/analyzeResults\/([0-9a-f-]{36})$/i.exec(azureUrl.pathname);
+      if (request.method === "GET" && azureResult !== null) {
+        const operation = azureOperations.get(azureResult[1]);
+        if (operation === undefined) return send(404, { error: { code: "NotFound", message: "Not found." } });
+        operation.polls += 1;
+        seen.azure.push({ kind: "poll", id: azureResult[1], headers: request.headers });
+        if (operation.polls === 1) return send(200, { status: "running", createdDateTime: new Date().toISOString(), lastUpdatedDateTime: new Date().toISOString() });
+        const content = "Hello World";
+        const pageCount = Number(/pages=(\d+)/.exec(operation.source.toString("latin1"))?.[1] ?? 1);
+        const page = {
+          pageNumber: 1,
+          angle: 0,
+          width: 612,
+          height: 792,
+          unit: "pixel",
+          spans: [{ offset: 0, length: content.length }],
+          words: [{ content: "Hello", polygon: [10, 20, 60, 20, 60, 40, 10, 40], span: { offset: 0, length: 5 }, confidence: 0.99 }],
+          lines: [{ content, polygon: [10, 20, 120, 20, 120, 40, 10, 40], spans: [{ offset: 0, length: content.length }] }],
+        };
+        return send(200, {
+          status: "succeeded",
+          createdDateTime: new Date().toISOString(),
+          lastUpdatedDateTime: new Date().toISOString(),
+          analyzeResult: {
+            apiVersion: "2024-11-30",
+            modelId: "prebuilt-read",
+            stringIndexType: operation.stringIndexType,
+            content,
+            pages: Array.from({ length: pageCount }, (_, index) => ({ ...page, pageNumber: index + 1 })),
+            paragraphs: [{ content, boundingRegions: [{ pageNumber: 1, polygon: page.lines[0].polygon }], spans: [{ offset: 0, length: content.length }] }],
+            styles: [],
+          },
+        });
       }
       if (request.method === "POST" && (request.url === "/v1/ocr" || request.url === "/v1/ocr?layout=1")) {
         const head = body.subarray(0, 400).toString("latin1");
@@ -344,6 +389,7 @@ export const startServerService = async ({ seedSql, vars = {}, runtime = TARGET 
     JWT_PRIVATE_JWK: JSON.stringify({ ...privateKey.export({ format: "jwk" }), kid: "test" }),
     ENGINE_URL: engine.origin,
     ENGINE_TOKEN,
+    DOCUMENT_INTELLIGENCE_URL: engine.origin,
     AUTHENTICA_API_KEY: "stub",
     ...vars,
   };
@@ -426,7 +472,7 @@ export const startWorkerService = async ({ seedSql, vars = {}, host = "api.doede
       `JWT_PRIVATE_JWK='${JSON.stringify({ ...privateKey.export({ format: "jwk" }), kid: "test" })}'`,
       "AUTHENTICA_API_KEY=stub",
       // A test may point the service at an engine of its own.
-      ...Object.entries({ ENGINE_URL: engine.origin, ENGINE_TOKEN, ...vars }).map(([name, value]) => `${name}=${value}`),
+      ...Object.entries({ ENGINE_URL: engine.origin, ENGINE_TOKEN, DOCUMENT_INTELLIGENCE_URL: engine.origin, ...vars }).map(([name, value]) => `${name}=${value}`),
       "",
     ].join("\n"),
   );

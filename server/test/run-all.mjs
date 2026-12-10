@@ -92,6 +92,7 @@ for (const target of targets) {
   await record("privacy-promises", target, () => run(NODE[0], [...NODE.slice(1), "test/privacy-promises.mjs"], env));
   await record("connect", target, () => run(NODE[0], [...NODE.slice(1), "test/connect.mjs"], env));
   await record("ocr-layout", target, () => run(NODE[0], [...NODE.slice(1), "test/ocr-layout.mjs"], env));
+  await record("azure-di", target, () => run(NODE[0], [...NODE.slice(1), "test/azure-di.mjs"], env));
   await record("features", target, () => run(NODE[0], [...NODE.slice(1), "server/test/features.mjs"], env));
   // The site is served by the Worker only.
   if (target === "worker") {

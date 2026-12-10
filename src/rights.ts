@@ -102,6 +102,8 @@ export const accountDeletionStatements = (env: Env, accountIds: ReadonlyArray<st
         env.DB.prepare(`DELETE FROM rate_limits WHERE key IN (SELECT ${key} FROM users WHERE id IN (${marks}) AND ${column} IS NOT NULL)`).bind(...ids),
       ),
       env.DB.prepare(`DELETE FROM sessions WHERE user_id IN ${accounts}`).bind(...ids),
+      env.DB.prepare(`DELETE FROM ocr_operations WHERE user_id IN ${accounts}`).bind(...ids),
+      env.DB.prepare(`DELETE FROM ocr_api_keys WHERE user_id IN ${accounts}`).bind(...ids),
       env.DB.prepare(`DELETE FROM usage_daily WHERE user_id IN ${accounts}`).bind(...ids),
       env.DB.prepare(`DELETE FROM usage WHERE user_id IN ${accounts}`).bind(...ids),
       // The history of the account's region. The region itself goes with the account's row.
@@ -243,7 +245,7 @@ export const exportAccount = async (env: Env, accountId: string, currentTokenHas
     `region:${user.id}:3600`,
   ];
   const marks = (values: ReadonlyArray<unknown>): string => values.map(() => "?").join(", ");
-  const [sessions, attempts, daily, monthly, acceptances, requests, counters, regionChanges] = (await env.DB.batch([
+  const [sessions, attempts, daily, monthly, acceptances, requests, counters, regionChanges, ocrApiKeys] = (await env.DB.batch([
     env.DB.prepare("SELECT token_hash, client, device, created_at, last_used_at, signed_in_at, purpose FROM sessions WHERE user_id = ? ORDER BY created_at").bind(accountId),
     env.DB.prepare(
       `SELECT kind, client, device, country, city, attempts, status, created_at, expires_at, acceptance FROM login_requests WHERE identifier IN (${marks(identifiers)}) ORDER BY created_at`,
@@ -257,6 +259,7 @@ export const exportAccount = async (env: Env, accountId: string, currentTokenHas
     env.DB.prepare("SELECT handled_at, type, channel, outcome FROM rights_requests WHERE account_id = ? ORDER BY handled_at").bind(accountId),
     env.DB.prepare(`SELECT key, bucket, count FROM rate_limits WHERE key IN (${marks(counterKeys)})`).bind(...counterKeys),
     env.DB.prepare("SELECT from_region, to_region, changed_at, client FROM region_changes WHERE user_id = ? ORDER BY changed_at").bind(accountId),
+    env.DB.prepare("SELECT key_prefix, name, created_at, last_used_at, revoked_at FROM ocr_api_keys WHERE user_id = ? ORDER BY created_at").bind(accountId),
   ])) as Array<D1Result<Record<string, unknown>>>;
   const rows = (result: D1Result<Record<string, unknown>> | undefined) => result?.results ?? [];
   return {
@@ -277,6 +280,7 @@ export const exportAccount = async (env: Env, accountId: string, currentTokenHas
       regionUpdatedAt: user.region_updated_at,
     },
     regionHistory: rows(regionChanges),
+    ocrApiKeys: rows(ocrApiKeys),
     onboardingAnswers: {
       field: user.field,
       fieldOther: user.field_other,

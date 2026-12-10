@@ -165,6 +165,24 @@ export const authenticate = async (request: Request, env: Env, allow: { readonly
   return authenticateToken(env, token, allow);
 };
 
+export const authenticateOcrApiKey = async (request: Request, env: Env): Promise<Account> => {
+  const key = request.headers.get("ocp-apim-subscription-key")?.trim() ?? "";
+  if (key.length === 0) throw new ApiError(401, "InvalidAuthentication", "A valid OCR API key is required.");
+  const keyHash = await sha256Hex(key);
+  const row = await env.DB.prepare(
+    `SELECT ${USER_COLUMNS}, ocr_api_keys.last_used_at AS key_last_used_at FROM ocr_api_keys ` +
+      "JOIN users ON users.id = ocr_api_keys.user_id WHERE ocr_api_keys.key_hash = ? AND ocr_api_keys.revoked_at IS NULL",
+  )
+    .bind(keyHash)
+    .first<UserRow & { key_last_used_at: string | null }>();
+  if (row === null) throw new ApiError(401, "InvalidAuthentication", "A valid OCR API key is required.");
+  const today = nowIso().slice(0, 10);
+  if (!isFrozen(env) && row.key_last_used_at?.slice(0, 10) !== today) {
+    await env.DB.prepare("UPDATE ocr_api_keys SET last_used_at = ? WHERE key_hash = ?").bind(nowIso(), keyHash).run();
+  }
+  return accountOf(row);
+};
+
 export const authenticateToken = async (env: Env, token: string, allow: { readonly deletionOnly?: boolean } = {}): Promise<SignedIn> => {
   const tokenHash = await sha256Hex(token);
   const row = await env.DB.prepare(
