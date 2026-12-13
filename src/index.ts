@@ -43,6 +43,7 @@ const DOWNLOADS: Readonly<Record<string, string>> = {
   linux: "DoeDesk-x86_64.AppImage",
   "linux-deb": "DoeDesk-amd64.deb",
   "linux-arm64": "DoeDesk-arm64.AppImage",
+  "linux-arm64-deb": "DoeDesk-arm64.deb",
 };
 
 /** False on the Cloudflare Worker once its D1 binding is removed (the last stage of the move off it). */

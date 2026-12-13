@@ -29,19 +29,22 @@ const service = await startWorkerService({ host: "doedesk.com" });
 try {
   const call = client(service.base);
 
-  for (const [path, lang] of [["/download", "en"], ["/ar/download", "ar"]]) {
-    const page = await call("GET", path);
-    expect(`${path}: the download page itself, not a redirect`, page.status === 200 && (page.headers.get("content-type") ?? "").startsWith("text/html") && page.text.includes(`<html lang="${lang}"`), { status: page.status, location: page.headers.get("location") });
-    expect(`${path}: every build's button is in the page without JavaScript, through the site's own link`, page.text.includes('href="/download/mac"') && page.text.includes('class="dl-list"'), page.text.slice(0, 200));
-  }
-
   const builds = {
     mac: "DoeDesk-arm64.dmg",
     windows: "DoeDesk-x64.exe",
     linux: "DoeDesk-x86_64.AppImage",
     "linux-deb": "DoeDesk-amd64.deb",
     "linux-arm64": "DoeDesk-arm64.AppImage",
+    "linux-arm64-deb": "DoeDesk-arm64.deb",
   };
+
+  for (const [path, lang] of [["/download", "en"], ["/ar/download", "ar"]]) {
+    const page = await call("GET", path);
+    expect(`${path}: the download page itself, not a redirect`, page.status === 200 && (page.headers.get("content-type") ?? "").startsWith("text/html") && page.text.includes(`<html lang="${lang}"`), { status: page.status, location: page.headers.get("location") });
+    const links = new Set(Array.from(page.text.matchAll(/<a\s[^>]*?\bhref="\/download\/([a-z0-9-]+)"/g), (match) => match[1]));
+    same('All stable download links are present without JavaScript: ' + path, [...links].sort(), Object.keys(builds).sort());
+  }
+
   for (const [slug, file] of Object.entries(builds)) {
     const answer = await call("GET", `/download/${slug}`);
     same(`/download/${slug}: a 302 to ${file} in the latest release`, [answer.status, answer.headers.get("location")], [302, `${RELEASE}${file}`]);
