@@ -14,6 +14,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { engineDetect, EngineError } from "../../src/engine.ts";
+import type { Env } from "../../src/http.ts";
 import { isReadOnlySql } from "../../src/maintenance.ts";
 import { defaultAccountRegion, EU_REGION_COUNTRIES } from "../../src/regions.ts";
 import { WorkerQueue } from "../../src/worker-queue.ts";
@@ -58,6 +60,26 @@ const CITY = [
 ].join("\n");
 
 try {
+  const originalFetch = globalThis.fetch;
+  try {
+    const kinds = ["LOCATION", "CASE", "DEED", "PARCEL", "DATE", "future"];
+    const env = { ENGINE_URL: "http://127.0.0.1:5000" } as Env;
+    const detect = (result: unknown) => {
+      globalThis.fetch = async () => Response.json({ results: [result] });
+      return engineDetect(env, ["📄 12345"]);
+    };
+    const spans = kinds.map((kind) => ({ start: 3, end: 8, kind }));
+    const answer = await detect({ entities: spans });
+    same("engine: retain record types and protect unknown types", answer.results[0]?.entities.map((e) => e.kind),
+      ["LOCATION", "CASE", "DEED", "PARCEL", "DATE", "OTHER"]);
+    for (const malformed of [{}, { entities: [{ start: 3, end: 9 }] }, { entities: [{ start: 1, end: 2 }] }]) {
+      const failed = await detect(malformed).then(() => false, (error) => error instanceof EngineError);
+      expect("engine: an invalid detection result is not a clean document", failed);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
   // --- Addresses -----------------------------------------------------------------------------------
   same("address: IPv4, IPv6, IPv6 short forms and an IPv4 address written as IPv6 are read", ["192.0.2.7", "2001:db8::1", "::1", "::ffff:192.0.2.7", "[2001:db8::2]", "fe80::1%en0", "2001:0db8:0000:0000:0000:0000:0000:0003"].map((ip) => formatIp(parseIp(ip) as Uint8Array)), [
     "192.0.2.7",

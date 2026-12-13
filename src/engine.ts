@@ -44,9 +44,12 @@ const retryAfter = (response: Response): number => {
   return Number.isInteger(seconds) && seconds >= 1 && seconds <= 120 ? seconds : 5;
 };
 
-const KINDS = new Set(["PERSON", "ORG", "ADDRESS", "PHONE", "EMAIL", "ID", "IBAN", "ACCOUNT", "URL", "OTHER"]);
-
-export type EngineKind = "PERSON" | "ORG" | "ADDRESS" | "PHONE" | "EMAIL" | "ID" | "IBAN" | "ACCOUNT" | "URL" | "OTHER";
+const ENGINE_KINDS = [
+  "PERSON", "ORG", "ADDRESS", "LOCATION", "PHONE", "EMAIL", "ID", "IBAN", "ACCOUNT", "URL",
+  "CASE", "DEED", "PARCEL", "DATE", "OTHER",
+] as const;
+export type EngineKind = (typeof ENGINE_KINDS)[number];
+const KINDS: ReadonlySet<string> = new Set(ENGINE_KINDS);
 
 const address = (env: Env, path: string): string => `${(env.ENGINE_URL ?? "").trim().replace(/\/+$/, "")}${path}`;
 
@@ -132,12 +135,18 @@ export const engineDetect = async (env: Env, texts: ReadonlyArray<string>) => {
   }
   return {
     results: results.map((result: { entities?: unknown } | null, index) => {
-      const length = texts[index]?.length ?? 0;
+      const text = texts[index] ?? "";
+      const splitsCharacter = (at: number) => /[\uDC00-\uDFFF]/.test(text[at] ?? "");
       const entities: Array<{ start: number; end: number; kind: EngineKind }> = [];
-      for (const entity of Array.isArray(result?.entities) ? (result.entities as ReadonlyArray<Record<string, unknown>>) : []) {
+      if (!Array.isArray(result?.entities)) {
+        throw new EngineError(502, "detector_failed", "The detection engine omitted an entity list.", reportedUnits(response) ?? 0);
+      }
+      for (const entity of result.entities as ReadonlyArray<Record<string, unknown>>) {
         const { start, end, kind } = entity ?? {};
-        if (typeof start !== "number" || typeof end !== "number" || !Number.isInteger(start) || !Number.isInteger(end)) continue;
-        if (start < 0 || end > length || start >= end) continue;
+        if (typeof start !== "number" || typeof end !== "number" || !Number.isInteger(start) || !Number.isInteger(end)
+            || start < 0 || end > text.length || start >= end || splitsCharacter(start) || splitsCharacter(end)) {
+          throw new EngineError(502, "detector_failed", "The detection engine returned invalid positions.", reportedUnits(response) ?? 0);
+        }
         entities.push({ start, end, kind: typeof kind === "string" && KINDS.has(kind) ? (kind as EngineKind) : "OTHER" });
       }
       return { entities };
