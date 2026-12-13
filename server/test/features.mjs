@@ -151,7 +151,7 @@ const rawMail = (to, subject) =>
       [],
       [],
       [],
-      // A kind the app does not know becomes OTHER; spans that are not spans are dropped.
+      // A valid span stays protected even if the app does not know its kind.
       [{ start: 8, end: 16, kind: "PERSON" }, { start: 0, end: 3, kind: "OTHER" }],
       [{ start: 15, end: 23, kind: "PERSON" }],
     ]);
@@ -161,6 +161,11 @@ const rawMail = (to, subject) =>
     const down = await call("POST", "/v1/detect", { token: token("local"), body: { texts: ["[[engine-down]]"] } });
     const short = await call("POST", "/v1/detect", { token: token("local"), body: { texts: ["[[short-answer]] a", "b"] } });
     same("engine: a failing engine, or one that skips a text, is an error the app refuses on, and is counted as failed", [down.status, down.json?.error?.code, short.status, short.json?.error?.code, daily("local").detect_failed, daily("local").detect_requests], [502, "detector_failed", 502, "detector_failed", 2, 1]);
+    for (const issue of ["order", "end", "type", "split"]) {
+      const invalid = await call("POST", "/v1/detect", { token: token("local"), body: { texts: ["Jane Doe", `📃 [[invalid-${issue}]] Jane Doe`] } });
+      same(`engine: bad positions (${issue}) refuse the whole batch`, [invalid.status, invalid.json?.error?.code, invalid.json?.results], [502, "detector_failed", undefined]);
+    }
+    same("engine: malformed batches never count as successful checks", [daily("local").detect_failed, daily("local").detect_requests], [6, 1]);
 
     const says = await call("POST", "/v1/detect", { token: token("other"), body: { texts: ["[[says-seven]]"] } });
     const partly = await call("POST", "/v1/detect", { token: token("other"), body: { texts: ["[[used-then-failed]]"] } });

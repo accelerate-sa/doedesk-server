@@ -119,13 +119,16 @@ const against = (service) => {
 
     // --- A browser on another origin --------------------------------------------------------------
     const browser = { origin: "https://app.doedesk.com" };
-    for (const [path, method] of [["/v1/auth/email/start", "POST"], ["/v1/auth/token", "POST"], ["/v1/me", "DELETE"]]) {
-      const preflight = await call("OPTIONS", path, { headers: { ...browser, "access-control-request-method": method, "access-control-request-headers": "authorization, content-type" } });
-      same(`browser: the preflight for ${method} ${path} from app.doedesk.com is allowed`, [preflight.status, preflight.headers.get("access-control-allow-origin"), preflight.headers.get("access-control-allow-methods"), preflight.headers.get("access-control-allow-headers")], [204, "*", "GET, POST, DELETE, OPTIONS", "authorization, content-type"]);
+    for (const [path, method, headers = "authorization, content-type"] of [
+      ["/v1/auth/email/start", "POST"], ["/v1/auth/token", "POST"], ["/v1/me", "DELETE"],
+      ["/documentintelligence/documentModels/prebuilt-read:analyze", "POST", "content-type, ocp-apim-subscription-key, prefer"],
+    ]) {
+      const preflight = await call("OPTIONS", path, { headers: { ...browser, "access-control-request-method": method, "access-control-request-headers": headers } });
+      same(`browser: the preflight for ${method} ${path} from app.doedesk.com is allowed`, [preflight.status, preflight.headers.get("access-control-allow-origin"), preflight.headers.get("access-control-allow-methods"), preflight.headers.get("access-control-allow-headers")], [204, "*", "GET, POST, DELETE, OPTIONS", "authorization, content-type, ocp-apim-subscription-key, prefer"]);
     }
     const read = await call("GET", "/v1/me", { token: web.token, headers: browser });
     const refused = await call("GET", "/v1/me", { headers: { origin: "https://doedesk.com" } });
-    same("browser: answers and refusals alike may be read by the page, and it may read how long to wait", [read.headers.get("access-control-allow-origin"), read.headers.get("access-control-expose-headers"), refused.status, refused.headers.get("access-control-allow-origin")], ["*", "retry-after", 401, "*"]);
+    same("browser: answers and refusals alike may be read by the page, and it can find a queued operation and how long to wait", [read.headers.get("access-control-allow-origin"), read.headers.get("access-control-expose-headers"), refused.status, refused.headers.get("access-control-allow-origin")], ["*", "operation-location, retry-after", 401, "*"]);
     expect("browser: no cookie is set and none is allowed, so any origin is safe to allow", read.headers.get("set-cookie") === null && read.headers.get("access-control-allow-credentials") === null);
 
     // --- No relay: nothing waits, nothing is added --------------------------------------------------

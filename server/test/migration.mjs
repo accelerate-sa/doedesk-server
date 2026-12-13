@@ -52,7 +52,7 @@ const seed = [
   insert("sessions", { token_hash: sha256Hex(TOKEN), user_id: "u-1", client: "desktop", device: "123", created_at: NOW, last_used_at: NOW }),
   insert("sessions", { token_hash: "h-2", user_id: "u-2", client: "mobile", device: null, created_at: NOW, last_used_at: NOW }),
   insert("usage", { user_id: "u-1", month: "2026-10", detect_characters: 12345, ocr_pages: 7, ocr_bytes: 9007199254740991 }),
-  insert("usage_daily", { user_id: "u-1", day: "2026-11-17", client: "desktop", detect_requests: 3, detect_characters: 4000 }),
+  insert("usage_daily", { user_id: "u-1", day: NOW.slice(0, 10), client: "desktop", detect_requests: 3, detect_characters: 4000 }),
   insert("usage_daily", { user_id: "u-2", day: "2026-11-18", client: "mobile", ocr_files: 1, ocr_pages: 2 }),
   insert("events", { uuid: "e-1", event: "client.turn.requested", distinct_id: "i", install_id: "i", at: NOW, day: NOW.slice(0, 10), received_at: NOW, country: "SA", properties: JSON.stringify({ platform: "darwin", note: "line\nbreak 'quote' \"double\" 🦌", n: 1.5 }) }),
   insert("rate_limits", { key: "mail:to:awkward-one@seeded.example:60", bucket: "29000000", count: 1 }),
@@ -95,7 +95,8 @@ try {
   const inRepo = tool("copy-from-d1.mjs", ["--from", `d1:local:${state}`, "--out", join(ROOT, "server", "test", `not-here-${process.pid}`)]);
   rmSync(join(ROOT, "server", "test", `not-here-${process.pid}`), { recursive: true, force: true });
   const open = join(work, "open");
-  mkdirSync(open, { mode: 0o755 });
+  mkdirSync(open);
+  chmodSync(open, 0o755); // mkdir alone also applies the process umask.
   const readable = tool("copy-from-d1.mjs", ["--from", `d1:local:${state}`, "--out", open]);
   same("copy: refuses to write over a file, into a git repository, or into a folder others can read", [again.status, /exists/.test(again.stderr), inRepo.status, /inside a git repository/.test(inRepo.stderr), readable.status, /can be read by other users/.test(readable.stderr)], [1, true, 1, true, 1, true]);
 

@@ -70,7 +70,7 @@ export const ENGINE_TOKEN = "stub-engine-token";
  *           "[[engine-down]]" fails the call (500); "[[used-then-failed]]" fails having used 3;
  *           "[[busy]]" is 503 overloaded, "[[unavailable]]" 503 unavailable, "[[out-of-time]]" 504
  *           having used 2; "[[says-seven]]" reports 7; "[[short-answer]]" skips the texts; "[[odd]]"
- *           adds entities a faulty engine might send.
+ *           adds an unknown kind; "[[invalid-...]]" adds a malformed position.
  *   files   "pages=N" sets the page count (none given otherwise, which counts as one).
  *           "[[reader-down]]" fails (500); "[[unreadable]]" is 422; "[[slow]]" answers after 600 ms.
  *           Asked where the words are (`?layout=1`), it adds a layout with one word, "text", or
@@ -108,8 +108,11 @@ export const startEngineStub = async () => {
               entities: [
                 ...[...text.matchAll(/Jane Doe/g)].map((match) => ({ start: match.index, end: match.index + 8, kind: "PERSON" })),
                 ...[...text.matchAll(/[\w.]+@[\w-]+\.[\w.]+/g)].map((match) => ({ start: match.index, end: match.index + match[0].length, kind: "EMAIL" })),
-                // What a faulty engine might send: a kind the app does not know, and spans that are not spans.
-                ...(text.includes("[[odd]]") ? [{ start: 0, end: 3, kind: "PASSPORT" }, { start: 5, end: 2, kind: "PERSON" }, { start: 0, end: 99_999, kind: "PERSON" }, { start: "0", end: 2, kind: "PERSON" }] : []),
+                ...(text.includes("[[odd]]") ? [{ start: 0, end: 3, kind: "PASSPORT" }] : []),
+                ...(text.includes("[[invalid-order]]") ? [{ start: 5, end: 2, kind: "PERSON" }] : []),
+                ...(text.includes("[[invalid-end]]") ? [{ start: 0, end: 99_999, kind: "PERSON" }] : []),
+                ...(text.includes("[[invalid-type]]") ? [{ start: "0", end: 2, kind: "PERSON" }] : []),
+                ...(text.includes("[[invalid-split]]") ? [{ start: 1, end: 3, kind: "PERSON" }] : []),
               ],
             })),
           },
