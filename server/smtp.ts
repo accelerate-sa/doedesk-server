@@ -7,6 +7,7 @@
  * Errors carry a `code` (`smtp_550`, `smtp_timeout`, `smtp_tls`, `smtp_connect`) and never the
  * recipient's address, so the code is all the service logs.
  */
+import type { InlineGif } from "../src/email-template.ts";
 import { connect as connectTcp, type Socket } from "node:net";
 import { connect as connectTls } from "node:tls";
 
@@ -30,6 +31,7 @@ export interface OutgoingMessage {
   readonly subject: string;
   readonly text: string;
   readonly html?: string;
+  readonly attachments?: readonly InlineGif[];
 }
 
 export class SmtpError extends Error {
@@ -84,9 +86,24 @@ export const buildMessage = (message: OutgoingMessage, messageId: string, date =
     `Content-Type: ${type}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap76(base64(body))}\r\n`;
   if (message.html === undefined) return `${headers.join("\r\n")}\r\n${part("text/plain", message.text)}`;
   const boundary = `=_doedesk_${messageId.replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}`;
+  // A reader picking HTML gets the illustration with it, without a remote image request.
+  let rich = part("text/html", message.html);
+  if (message.attachments?.length) {
+    const related = boundary + "_related";
+    const images = message.attachments.map(({ contentId, filename, content }) => {
+      if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(contentId) || !/^[a-zA-Z0-9_-]+\.gif$/.test(filename)) {
+        throw new SmtpError("smtp_invalid", "Invalid inline image.");
+      }
+      return `--${related}\r\nContent-Type: image/gif\r\nContent-ID: <${contentId}>\r\n` +
+        `Content-Disposition: inline; filename="${filename}"\r\nContent-Transfer-Encoding: base64\r\n\r\n` +
+        wrap76(Buffer.from(content).toString("base64")) + "\r\n";
+    });
+    rich = `Content-Type: multipart/related; type="text/html"; boundary="${related}"\r\n\r\n` +
+      `--${related}\r\n${rich}${images.join("")}--${related}--\r\n`;
+  }
   return (
     `${headers.join("\r\n")}\r\nContent-Type: multipart/alternative; boundary="${boundary}"\r\n\r\n` +
-    `--${boundary}\r\n${part("text/plain", message.text)}--${boundary}\r\n${part("text/html", message.html)}--${boundary}--\r\n`
+    `--${boundary}\r\n${part("text/plain", message.text)}--${boundary}\r\n${rich}--${boundary}--\r\n`
   );
 };
 

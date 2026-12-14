@@ -32,7 +32,7 @@ import type { ServerConfig } from "./config.ts";
 import type { Database } from "./d1.ts";
 import type { Geo } from "./geo.ts";
 import type { JobRun } from "./jobs.ts";
-import { sendMail, SmtpError } from "./smtp.ts";
+import { sendMail, SmtpError, type OutgoingMessage } from "./smtp.ts";
 
 export interface AppDependencies {
   readonly config: ServerConfig;
@@ -104,21 +104,12 @@ const sourceOffer = (config: Pick<ServerConfig, "releaseDir" | "sourceUrl">): Re
   );
 };
 
-/** What `env.EMAIL.send` takes on Cloudflare: the fields auth.ts passes. */
-interface WorkerMail {
-  readonly to: string;
-  readonly from: { readonly email: string; readonly name?: string };
-  readonly subject: string;
-  readonly text: string;
-  readonly html?: string;
-}
-
 export const buildEnv = (dependencies: AppDependencies): Env => {
   const { config } = dependencies;
   const email = {
     send: async (message: unknown): Promise<{ messageId: string }> => {
       if (config.smtp === null) throw new SmtpError("smtp_not_configured", "No mail server is set.");
-      return sendMail(config.smtp, message as WorkerMail);
+      return sendMail(config.smtp, message as OutgoingMessage);
     },
   };
   const assets = { fetch: async () => jsonResponse({ error: { code: "not_found", message: "Not found." } }, 404) };

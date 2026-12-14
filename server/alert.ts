@@ -12,6 +12,7 @@
  */
 import { hostname } from "node:os";
 
+import { emailTemplate } from "../src/email-template.ts";
 import { sendMail } from "./smtp.ts";
 
 const unit = (process.argv[2] ?? "a unit").replace(/[^A-Za-z0-9@._-]/g, "");
@@ -33,8 +34,13 @@ try {
     {
       to,
       from: { email: (process.env.ALERT_FROM ?? "").trim() || "signin@doedesk.com", name: "DoeDesk Cloud" },
-      subject: `DoeDesk Cloud: ${unit} failed`,
-      text: `${line}\n\nOn the machine:\n  systemctl status ${unit}\n  journalctl --namespace doedesk -u ${unit} -n 50\n\nThe runbook says what to do next.\n`,
+      ...emailTemplate({
+        locale: "en",
+        subject: `DoeDesk Cloud: ${unit} failed`,
+        heading: `${unit} failed`,
+        paragraphs: [line, `On the machine:\nsystemctl status ${unit}\njournalctl --namespace doedesk -u ${unit} -n 50`],
+        note: "The runbook says what to do next.",
+      }),
     },
   );
   console.log(`alert sent: ${line}`);

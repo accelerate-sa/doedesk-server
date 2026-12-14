@@ -7,10 +7,6 @@ type Locale = "en" | "ar";
 
 const COPY = {
   en: {
-    subject: "Sign in to DoeDesk",
-    heading: "Sign in to DoeDesk",
-    button: "Sign in",
-    note: "This link works for 15 minutes. If you did not ask for it, ignore this email.",
     askTitle: "Sign in to DoeDesk?",
     confirm: "Confirm sign-in",
     askNote: "Only confirm if you just asked to sign in.",
@@ -25,10 +21,6 @@ const COPY = {
     movingBody: "DoeDesk Cloud is moving to new servers. Open the link again in a few minutes.",
   },
   ar: {
-    subject: "تسجيل الدخول إلى DoeDesk",
-    heading: "تسجيل الدخول إلى DoeDesk",
-    button: "تسجيل الدخول",
-    note: "يصلح هذا الرابط لمدة 15 دقيقة. إن لم تطلبه فتجاهل هذه الرسالة.",
     askTitle: "تسجيل الدخول إلى DoeDesk؟",
     confirm: "تأكيد الدخول",
     askNote: "أكّد فقط إن كنت قد طلبت تسجيل الدخول الآن.",
@@ -45,27 +37,6 @@ const COPY = {
 } as const;
 
 const FONT = "'IBM Plex Sans Arabic','IBM Plex Sans',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif";
-
-export const signInEmail = (link: string, locale: Locale) => {
-  const copy = COPY[locale];
-  const direction = locale === "ar" ? "rtl" : "ltr";
-  const safeLink = escapeHtml(link);
-  return {
-    subject: copy.subject,
-    text: `${copy.heading}\n\n${link}\n\n${copy.note}\n`,
-    html: `<!doctype html>
-<html lang="${locale}" dir="${direction}"><body style="margin:0;background:#F5F3EE;font-family:${FONT};color:#171815">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F5F3EE"><tr><td align="center" style="padding:40px 16px">
-<table role="presentation" width="440" cellpadding="0" cellspacing="0" style="max-width:440px;background:#FFFFFF;border:1px solid #DDD9CF;border-radius:14px"><tr><td style="padding:32px">
-<div style="font-size:15px;font-weight:600;letter-spacing:-0.01em;color:#171815">DoeDesk</div>
-<h1 style="margin:24px 0 20px;font-size:22px;line-height:1.25;font-weight:600">${copy.heading}</h1>
-<a href="${safeLink}" style="display:inline-block;background:#96531F;color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:500;padding:12px 22px;border-radius:10px">${copy.button}</a>
-<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#5C5E56">${copy.note}</p>
-</td></tr></table>
-</td></tr></table>
-</body></html>`,
-  };
-};
 
 type ConfirmState =
   | { readonly state: "expired" | "done" | "open" | "moving"; readonly locale: Locale }

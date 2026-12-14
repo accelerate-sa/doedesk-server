@@ -28,6 +28,8 @@ import { buildGeo } from "../geo-build.ts";
 import { openGeo, readGeoFile } from "../geo.ts";
 import { formatIp, inRange, parseIp } from "../ip.ts";
 import { loadRuntime } from "../runtime/index.ts";
+import { signInEmail } from "../../src/sign-in-email.ts";
+import { emailTemplate } from "../../src/email-template.ts";
 import { buildMessage, sendMail, SmtpError } from "../smtp.ts";
 
 let failures = 0;
@@ -515,6 +517,21 @@ try {
   expect("mail: headers are complete, an Arabic subject is encoded and decodes back, and both forms of the body are carried", wire.includes('From: "DoeDesk" <signin@doedesk.com>') && wire.includes("To: <person@example.com>") && wire.includes("Message-ID: <id-1@doedesk.com>") && wire.includes("Date: Wed, 18 Nov 2026 10:00:00 +0000") && decoded === message.subject && wire.includes("multipart/alternative") && wire.includes(Buffer.from(message.html).toString("base64")) && wire.split("\r\n").every((line) => line.length <= 78), { subjectLine, decoded });
   same("mail: a line break in an address or a subject is refused, so no header can be added", [{ ...message, to: "a@example.com\r\nBcc: x@example.com" }, { ...message, subject: "x\nBcc: y@example.com" }, { ...message, from: { email: "a@b.c\n" } }].map((bad) => { try { buildMessage(bad, "i@d"); return "built"; } catch (cause) { return (cause as SmtpError).code; } }), ["smtp_invalid", "smtp_invalid", "smtp_invalid"]);
 
+  const link = "https://example.invalid/auth/confirm#r=example&t=test";
+  const locales = ["en", "ar", "de", "es", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"];
+  const letters = locales.map((lang) => signInEmail(link, lang));
+  expect("mail: all app languages, one action, no remote image or missing text alternative",
+    new Set(letters.map(mail => mail.subject)).size === locales.length &&
+    letters.every((mail, i) => mail.html.includes(`lang="${locales[i]}" dir="${i === 1 ? "rtl" : "ltr"}"`) &&
+      mail.text.includes(link) && mail.html.includes(link.replace("&", "&#38;")) &&
+      mail.html.match(/href=/g)?.length === 1 && !mail.html.includes('src="http') &&
+      mail.html.includes(`src="cid:${mail.attachments?.[0]?.contentId}"`)));
+  same("mail: region variants and unknown languages", ["ar-SA","pt_BR","zh-Hans","constructor",null].map(
+    locale => signInEmail(link,locale).subject), [1,8,11,0,0].map(i => letters[i]?.subject));
+  const notice = emailTemplate({ locale:"en", subject:"Usage", heading:"<Acacia>", paragraphs:["A & B"] });
+  expect("mail: general notices escape HTML and need neither a link nor an attachment",
+    notice.text.includes("<Acacia>") && notice.html.includes("&#60;Acacia&#62;") && notice.html.includes("A &#38; B") &&
+    !notice.html.includes("href=") && !notice.attachments);
   const startStub = async (mode: string): Promise<{ port: number; stop: () => void; folder: string }> => {
     const stubFolder = mkdtempSync(join(folder, "smtp-"));
     const child = spawn("bun", [join(HERE, "smtp-stub.mjs"), stubFolder], { env: { ...process.env, STUB_MODE: mode }, stdio: ["ignore", "pipe", "inherit"] });

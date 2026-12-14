@@ -13,7 +13,8 @@ import {
   signInPurpose,
 } from "./accounts.ts";
 import { legalSummary } from "./legal.ts";
-import { confirmPage, signInEmail } from "./pages.ts";
+import { confirmPage } from "./pages.ts";
+import { signInEmail } from "./sign-in-email.ts";
 import { CONSENT_REGION_CODES, SIGN_UP_UNAVAILABLE_MESSAGE, signUpBlock, usageDataRule } from "./regions.ts";
 import { describeAccount, extension } from "./extension.ts";
 import {
@@ -296,14 +297,11 @@ export const startEmail = async (request: Request, env: Env): Promise<Response> 
       emailedLink: link,
     });
   }
-  const message = signInEmail(link, body.locale === "ar" ? "ar" : "en");
   try {
     await env.EMAIL.send({
       to: email,
       from: { email: "signin@doedesk.com", name: "DoeDesk" },
-      subject: message.subject,
-      text: message.text,
-      html: message.html,
+      ...signInEmail(link, body.locale, { deletion: purpose === "delete_account" }),
     });
   } catch (cause) {
     console.error("email_failed", (cause as { code?: string }).code ?? "unknown");

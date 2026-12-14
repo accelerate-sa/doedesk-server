@@ -329,6 +329,12 @@ if (ON_SERVER) {
     const text = Buffer.from(/Content-Type: text\/plain[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+)/.exec(delivered.data ?? "")?.[1]?.replace(/\s/g, "") ?? "", "base64").toString("utf8");
     const link = /https:\/\/doedesk\.com\/auth\/confirm#r=([0-9a-f-]+)&t=([0-9a-f]+)/.exec(text);
     expect("email: it was sent over TLS, signed in to the mail server, from signin@doedesk.com to the person, in their language, with the link", delivered.tls === true && delivered.user === "stub-user" && delivered.from === "signin@doedesk.com" && delivered.to === address && link !== null && text.includes("تسجيل الدخول") && /^Subject: =\?UTF-8\?B\?/m.test(delivered.data), { ...delivered, data: undefined, text: text.slice(0, 200) });
+    const htmlPart = /Content-Type: text\/html[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+)/.exec(delivered.data ?? "");
+    const rich = Buffer.from(htmlPart?.[1] ?? "", "base64").toString("utf8");
+    expect("email: RTL HTML and its inline animation arrive together over SMTP",
+      rich.includes('lang="ar" dir="rtl"') && rich.includes('src="cid:letter@doedesk.com"') &&
+      rich.includes(link?.[0]?.replace("&", "&#38;")) && delivered.data.includes("multipart/related") &&
+      delivered.data.includes("Content-ID: <letter@doedesk.com>") && delivered.data.includes("R0lGODlh"));
     const shown = await call("POST", "/auth/confirm", form({ r: link?.[1], t: link?.[2], step: "show" }));
     const confirmed = await call("POST", "/auth/confirm", form({ r: link?.[1], t: link?.[2] }));
     const signedIn = await call("POST", "/v1/auth/email/poll", { body: { requestId: started.json.requestId, pollSecret: started.json.pollSecret } });
