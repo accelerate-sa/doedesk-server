@@ -2,11 +2,11 @@
 // Copyright (C) 2026 Accelerate Technology Establishment
 // The server's database wrapper against a real local D1, on the operations the code makes.
 //
-//   node server/test/d1-parity.mjs
+//   bun server/test/d1-parity.mjs
 //
-// The same script of operations (d1-ops.mjs) runs three times: against Cloudflare's own D1 as
+// The same script of operations (d1-ops.mjs) runs twice: against Cloudflare's own D1 as
 // wrangler runs it on this machine (Miniflare, the engine `wrangler dev` uses), and against the
-// wrapper in `server/d1.ts` on Bun and on Node. Every answer must be the same: rows, counts of
+// wrapper in `server/d1.ts` on Bun. Every answer must be the same: rows, counts of
 // changed rows, what a batch keeps when it fails, and which operations are refused.
 //
 // Error messages are compared by what they say, not letter for letter: D1 words some of its own
@@ -67,7 +67,7 @@ try {
     }),
   );
   const state = join(folder, "state");
-  const applied = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "doedesk-cloud", "--local", "--persist-to", state, "--config", config], {
+  const applied = spawnSync("bun", ["--bun", "wrangler", "d1", "migrations", "apply", "doedesk-cloud", "--local", "--persist-to", state, "--config", config], {
     cwd: ROOT,
     encoding: "utf8",
     env: { ...process.env, CI: "1" },
@@ -90,12 +90,11 @@ try {
     return JSON.parse(result.stdout.trim().split("\n").at(-1));
   };
   const onBun = wrapper("bun", []);
-  const onNode = wrapper("node", ["--disable-warning=ExperimentalWarning"]);
 
-  expect(`all three ran the same ${d1.length} operations`, d1.length > 30 && onBun.length === d1.length && onNode.length === d1.length, [d1.length, onBun.length, onNode.length]);
+  expect(`both ran the same ${d1.length} operations`, d1.length > 30 && onBun.length === d1.length, [d1.length, onBun.length]);
   const raw = process.argv.includes("--print");
   // The one known difference, on Bun only: a whole number is handed to SQLite as an integer, where
-  // D1 and Node hand every number over as a float (server/runtime/bun.ts). It may show in these two
+  // D1 hands every number over as a float (server/runtime/bun.ts). It may show in these two
   // steps and nowhere else, and only as the number's type.
   const BUN_NUMBER_TYPE = new Map([
     ["a boolean is stored as 1 or 0", (text) => text.replace('"kind":"integer"', '"kind":"real"')],
@@ -105,15 +104,14 @@ try {
   d1.forEach((step, index) => {
     const want = JSON.stringify(reduce(step.answer));
     let bun = JSON.stringify(reduce(onBun[index]?.answer));
-    const node = JSON.stringify(reduce(onNode[index]?.answer));
     if (bun !== want && BUN_NUMBER_TYPE.has(step.name) && BUN_NUMBER_TYPE.get(step.name)(bun) === want) {
       differsOnBun.push(step.name);
       bun = want;
     }
-    expect(`${step.name}`, want === bun && want === node, { d1: want, bun: bun === want ? "same" : bun, node: node === want ? "same" : node });
+    expect(`${step.name}`, want === bun, { d1: want, bun: bun === want ? "same" : bun });
     if (raw) console.log(`       d1   ${JSON.stringify(step.answer).slice(0, 300)}\n       bun  ${JSON.stringify(onBun[index]?.answer).slice(0, 300)}`);
   });
-  expect("on Node the wrapper answers exactly as D1 does; on Bun the only difference is the type of a bound whole number", differsOnBun.length === 2, differsOnBun);
+  expect("on Bun the only difference is the type of a bound whole number", differsOnBun.length === 2, differsOnBun);
   // The refusals themselves, so a reader can see D1's words beside the wrapper's.
   const refusals = d1.flatMap((step, index) => {
     const find = (value) => (value && typeof value === "object" ? (typeof value.threw === "string" ? [value.threw] : Object.values(value).flatMap(find)) : []);

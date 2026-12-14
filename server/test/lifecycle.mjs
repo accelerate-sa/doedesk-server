@@ -6,15 +6,14 @@
 //   - a restart in the middle of a slow request still answers that request;
 //   - a kill at any moment leaves a sound database holding every acknowledged write.
 //
-//   DOEDESK_TEST_TARGET=bun node server/test/lifecycle.mjs      (or node)
+//   DOEDESK_TEST_TARGET=bun bun server/test/lifecycle.mjs
 import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { Database } from "bun:sqlite";
 
-import { client, sha256Hex, startEngineStub, startServerService, TARGET } from "../../test/local-service.mjs";
+import { client, sha256Hex, startEngineStub, startServerService } from "../../test/local-service.mjs";
 
-const runtime = TARGET === "node" ? "node" : "bun";
 let failures = 0;
 const expect = (label, condition, detail = null) => {
   if (!condition) failures += 1;
@@ -48,7 +47,7 @@ const burst = (base, prefix, count) =>
     );
   });
 const check = (file) => {
-  const database = new DatabaseSync(file, { readOnly: true });
+  const database = new Database(file, { readonly: true });
   try {
     return { integrity: database.prepare("PRAGMA integrity_check").all().map((row) => row.integrity_check).join(","), foreignKeys: database.prepare("PRAGMA foreign_key_check").all().length };
   } finally {
@@ -57,23 +56,22 @@ const check = (file) => {
 };
 
 const engine = await startEngineStub();
-let service = await startServerService({ seedSql: seed, runtime, engine });
+let service = await startServerService({ seedSql: seed, engine });
 const { folder, databaseFile } = service;
-const restart = async (vars = {}) => (service = await startServerService({ runtime, engine, folder, vars }));
+const restart = async (vars = {}) => (service = await startServerService({ engine, folder, vars }));
 try {
   // === The nightly job, once ===========================================================================
   await service.end();
   const nightly = (args = [], env = {}) =>
     new Promise((resolve) => {
-      const command = runtime === "node" ? ["node", "--disable-warning=ExperimentalWarning"] : ["bun"];
-      const child = spawn(command[0], [...command.slice(1), join("server", "nightly.ts"), ...args], { env: { ...service.environment, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn("bun", [join("server", "nightly.ts"), ...args], { env: { ...service.environment, ...env }, stdio: ["ignore", "pipe", "pipe"] });
       let out = "";
       child.stdout.on("data", (chunk) => (out += chunk));
       child.stderr.on("data", (chunk) => (out += chunk));
       child.once("exit", (code) => resolve({ code, out }));
     });
   const ledger = (sql, ...values) => {
-    const database = new DatabaseSync(join(folder, "jobs.sqlite"));
+    const database = new Database(join(folder, "jobs.sqlite"));
     try {
       return database.prepare(sql).all(...values);
     } finally {
@@ -98,7 +96,7 @@ try {
 
   // A run that fails is recorded as failed, exits with an error, and may be tried again.
   ledger("DELETE FROM job_runs");
-  const breakIt = new DatabaseSync(databaseFile);
+  const breakIt = new Database(databaseFile);
   breakIt.exec("ALTER TABLE deletion_receipts RENAME TO deletion_receipts_away");
   const failed = await nightly();
   same("nightly: a failure makes the run fail, loudly, naming what failed and no account", [failed.code, /no such table: deletion_receipts/.test(failed.out), /seeded\.example/.test(failed.out), ledger("SELECT outcome FROM job_runs")[0]?.outcome], [1, true, false, "failed"]);
@@ -166,12 +164,12 @@ try {
 
   // === Health, and what is closed outside tests ========================================================
   const health = await fetch(`${service.base}/internal/health`).then(async (response) => ({ status: response.status, body: await response.json() }));
-  expect("health: from this machine it reports the database, the country file, the nightly job and the engine", health.status === 200 && health.body.ok === true && health.body.database.ok === true && health.body.country.state === "missing" && health.body.nightly?.outcome === "done" && health.body.engine === "local" && health.body.engineReady === true && health.body.runtime.startsWith(runtime), health);
+  expect("health: from this machine it reports the database, the country file, the nightly job and the engine", health.status === 200 && health.body.ok === true && health.body.database.ok === true && health.body.country.state === "missing" && health.body.nightly?.outcome === "done" && health.body.engine === "local" && health.body.engineReady === true && health.body.runtime.startsWith("bun"), health);
   same("health: it is not answered through the reverse proxy", (await fetch(`${service.base}/internal/health`, { headers: { "x-forwarded-for": "203.0.113.9" } })).status, 404);
   expect("health: it names no account", !/seeded\.example|lifecycle/.test(JSON.stringify(health.body)), health.body);
   await service.end();
   await restart({ DOEDESK_ENV: "rehearsal", DOEDESK_TEST_HOOKS: "" });
-  same("outside the test stage the triggers for the nightly job and for mail do not exist", [(await fetch(`${service.base}/cdn-cgi/handler/scheduled`)).status, (await fetch(`${service.base}/cdn-cgi/handler/email?from=a@b.example&to=privacy@doedesk.com`, { method: "POST", body: "x" })).status], [404, 404]);
+  same("outside the test stage the triggers for the nightly job and for mail do not exist", [(await fetch(`${service.base}/cdn-cgi/local/scheduled`)).status, (await fetch(`${service.base}/cdn-cgi/local/email?from=a@b.example&to=privacy@doedesk.com`, { method: "POST", body: "x" })).status], [404, 404]);
 } catch (cause) {
   failures += 1;
   console.log(`FAIL the run stopped: ${cause?.stack ?? cause}`);

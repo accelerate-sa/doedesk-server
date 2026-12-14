@@ -23,7 +23,7 @@ set -euo pipefail
 [ "$(id -u)" = "0" ] || { echo "install: run as root" >&2; exit 1; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-BUN_VERSION="1.4.3"
+BUN_VERSION="1.4.5"
 LITESTREAM_VERSION="0.5.18"
 RCLONE_VERSION="1.76.0"
 case "$(uname -m)" in
@@ -32,13 +32,13 @@ case "$(uname -m)" in
     litestream_sha="d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea"
     rclone_asset="rclone-v${RCLONE_VERSION}-linux-amd64"; rclone_sha="b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7"
     # The ordinary build needs a processor with AVX2; the baseline build runs on any.
-    if grep -q avx2 /proc/cpuinfo; then bun_asset="bun-linux-x64"; bun_sha="3e730528d89775f03f87f05c06787c4df4099d0a37f3f252e7b829cb23816e18"
-    else bun_asset="bun-linux-x64-baseline"; bun_sha="1fc2edac843102909e3a1be1d8d9802cc6071cf074e67e88231f4ffe0f8b397b"; fi ;;
+    if grep -q avx2 /proc/cpuinfo; then bun_asset="bun-linux-x64"; bun_sha="94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb"
+    else bun_asset="bun-linux-x64-baseline"; bun_sha="dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463"; fi ;;
   aarch64|arm64)
     litestream_asset="litestream-${LITESTREAM_VERSION}-linux-arm64.tar.gz"
     litestream_sha="922a09e6a7ac67f2095571894dc6382e94e1dd4cdd9674883ddf1a8e74ab982d"
     rclone_asset="rclone-v${RCLONE_VERSION}-linux-arm64"; rclone_sha="ee169016675e23a69d77240565133ff7dbc9b33d16fa8f7053d4af39f1eaeb78"
-    bun_asset="bun-linux-aarch64"; bun_sha="efa9813da5ed72423bf847f916e8d2c47c0d776add972354026a75e10da9aa21" ;;
+    bun_asset="bun-linux-aarch64"; bun_sha="18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84" ;;
   *) echo "install: no pinned programs for $(uname -m)" >&2; exit 1 ;;
 esac
 

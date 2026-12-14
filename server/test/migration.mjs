@@ -8,14 +8,14 @@
 //   - back-copy: what the server holds afterwards loads into a D1 and compares the same, with no
 //     statement longer than D1 takes.
 //
-//   node server/test/migration.mjs          (DOEDESK_TEST_TARGET=node for the server on Node)
+//   bun server/test/migration.mjs
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { Database } from "bun:sqlite";
 
-import { client, sha256Hex, startServerService, TARGET } from "../../test/local-service.mjs";
+import { client, sha256Hex, startServerService } from "../../test/local-service.mjs";
 import { compare, D1_STATEMENT_BYTES, fingerprint, openSource, ROOT } from "../migration/lib.mjs";
 
 let failures = 0;
@@ -27,8 +27,8 @@ const same = (label, actual, expected) => expect(label, JSON.stringify(actual) =
 
 const work = mkdtempSync(join(tmpdir(), "doedesk-migration-"));
 chmodSync(work, 0o700);
-const wrangler = (args, options = {}) => spawnSync("npx", ["wrangler", ...args], { cwd: ROOT, encoding: "utf8", env: { ...process.env, CI: "1", NO_COLOR: "1" }, maxBuffer: 256 * 1024 * 1024, ...options });
-const tool = (script, args) => spawnSync("node", ["--disable-warning=ExperimentalWarning", join(ROOT, "server", "migration", script), ...args], { cwd: ROOT, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+const wrangler = (args, options = {}) => spawnSync("bun", ["--bun", "wrangler", ...args], { cwd: ROOT, encoding: "utf8", env: { ...process.env, CI: "1", NO_COLOR: "1" }, maxBuffer: 256 * 1024 * 1024, ...options });
+const tool = (script, args) => spawnSync("bun", [join(ROOT, "server", "migration", script), ...args], { cwd: ROOT, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 const mustRun = (result, what) => {
   if (result.status !== 0) throw new Error(`${what} failed:\n${result.stdout}\n${result.stderr}`);
   return result.stdout;
@@ -83,7 +83,7 @@ try {
   expect("copy: every table is listed with its row count and checksum, and no row is printed", /same {2}contact_mail\s+1 rows {2}[0-9a-f]{16}/.test(copied.stdout) && /same {2}test_inbox\s+2 rows/.test(copied.stdout) && new RegExp(`same {2}d1_migrations\\s+${MIGRATIONS} rows`).test(copied.stdout) && SECRET_MARKS.every((mark) => !copied.stdout.includes(mark) && !copied.stderr.includes(mark)), copied.stdout);
   const recorded = JSON.parse(readFileSync(join(out, "verify.json"), "utf8"));
   expect("copy: a record of the comparison is kept beside the copy, with no row in it", recorded.same === true && recorded.d1.tables.length === recorded.copy.tables.length && SECRET_MARKS.every((mark) => !JSON.stringify(recorded).includes(mark)), recorded.problems);
-  const direct = new DatabaseSync(file, { readOnly: true });
+  const direct = new Database(file, { readonly: true });
   const mail = direct.prepare("SELECT raw FROM contact_mail").get().raw;
   const big = direct.prepare("SELECT CAST(ocr_bytes AS TEXT) AS bytes FROM usage").get().bytes;
   const blank = direct.prepare("SELECT field IS NULL AS missing, field = '' AS blank, device FROM users JOIN sessions ON user_id = id WHERE id = 'u-2'").get();
@@ -105,7 +105,7 @@ try {
   const differs = (name, change) => {
     const altered = join(work, `altered-${name}.sqlite`);
     copyFileSync(file, altered);
-    const database = new DatabaseSync(altered);
+    const database = new Database(altered);
     database.exec(change);
     database.close();
     const source = openSource(`sqlite:${altered}`);
@@ -124,7 +124,7 @@ try {
   const serverFolder = join(work, "server");
   mkdirSync(serverFolder);
   copyFileSync(file, join(serverFolder, "doedesk.sqlite"));
-  const service = await startServerService({ runtime: TARGET === "node" ? "node" : "bun", folder: serverFolder });
+  const service = await startServerService({ folder: serverFolder });
   let afterFile;
   try {
     const status = service.run("migrate.ts", ["--status"]);
@@ -146,6 +146,7 @@ try {
 
   // --- Going back ------------------------------------------------------------------------------------------
   const back = tool("back-copy.mjs", ["--sqlite", afterFile, "--out", out]);
+  if (back.status !== 0) throw new Error(back.stderr);
   const statements = readFileSync(join(out, "back-copy.sql"), "utf8").split(";\n").filter((statement) => statement.trim() !== "");
   const longest = statements.reduce((most, statement) => Math.max(most, Buffer.byteLength(statement, "utf8")), 0);
   expect("back-copy: writes the SQL and the two commands to run, touches no D1 itself, and prints no row", back.status === 0 && /wrangler d1 execute doedesk-cloud --remote --file/.test(back.stdout) && /verify\.mjs/.test(back.stdout) && SECRET_MARKS.every((mark) => !back.stdout.includes(mark)), [back.status, back.stdout, back.stderr]);

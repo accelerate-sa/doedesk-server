@@ -6,10 +6,10 @@
 //   - mail: the Worker forwards a message to the owner and hands its copy to the server;
 //   - the emailed link: once the API has its own address, the site sends the link there.
 //
-//   node server/test/handoff.mjs            (DOEDESK_TEST_TARGET=node for the server on Node)
+//   bun server/test/handoff.mjs
 //
-// Starts a server and three Workers (wrangler dev), all on this machine.
-import { client, startServerService, startWorkerService, TARGET } from "../../test/local-service.mjs";
+// Starts a server and three Workers (Miniflare), all on this machine.
+import { client, startServerService, startWorkerService } from "../../test/local-service.mjs";
 
 let failures = 0;
 const expect = (label, condition, detail = null) => {
@@ -30,12 +30,12 @@ const rawMail = (to, subject) =>
     "Please answer.",
     "",
   ].join("\r\n");
-const sendMail = (base, to, subject) => fetch(`${base}/cdn-cgi/handler/email?from=${encodeURIComponent("writer@elsewhere.example")}&to=${encodeURIComponent(to)}`, { method: "POST", body: rawMail(to, subject) });
+const sendMail = (base, to, subject) => fetch(`${base}/cdn-cgi/local/email?from=${encodeURIComponent("writer@elsewhere.example")}&to=${encodeURIComponent(to)}`, { method: "POST", body: rawMail(to, subject) });
 const form = (values) => ({ raw: new URLSearchParams(values).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } });
 
 const forwardSecret = "f".repeat(48);
 const mailKey = "m".repeat(48);
-const server = await startServerService({ runtime: TARGET === "node" ? "node" : "bun", vars: { FORWARD_SECRET: forwardSecret, MAIL_INGEST_KEY: mailKey } });
+const server = await startServerService({ vars: { FORWARD_SECRET: forwardSecret, MAIL_INGEST_KEY: mailKey } });
 const started = [server];
 try {
   // --- Forwarding ---------------------------------------------------------------------------------
@@ -81,7 +81,7 @@ try {
   await alone.stop();
 
   // --- Mail, and the link, once the server is the home ----------------------------------------------
-  const home = await startServerService({ runtime: server.runtime, folder: server.folder, engine: server.engine, vars: { MAIL_INGEST_KEY: mailKey } });
+  const home = await startServerService({ folder: server.folder, engine: server.engine, vars: { MAIL_INGEST_KEY: mailKey } });
   started.push(home);
   const site = await startWorkerService({
     host: "doedesk.com",

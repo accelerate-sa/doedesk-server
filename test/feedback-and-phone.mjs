@@ -5,7 +5,7 @@
 //   2. Turnstile-gated phone reveal (`GET /contact/phone`, `POST /contact/phone`) and zero raw phone
 //      digits in built public legal HTML.
 //
-//   node test/feedback-and-phone.mjs
+//   bun test/feedback-and-phone.mjs
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

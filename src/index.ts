@@ -49,7 +49,7 @@ const DOWNLOADS: Readonly<Record<string, string>> = {
 /** False on the Cloudflare Worker once its D1 binding is removed (the last stage of the move off it). */
 const hasDatabase = (env: Env): boolean => (env as { DB?: unknown }).DB !== undefined;
 
-const api = async (request: Request, env: Env, url: URL): Promise<Response> => {
+const api = async (request: Request, env: Env, url: URL, context?: ExecutionContext): Promise<Response> => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
   // PostHog clients post to `/batch/`; accept the path with or without the slash.
   const route = `${request.method} ${url.pathname.replace(/(.)\/$/, "$1")}`;
@@ -128,7 +128,7 @@ const api = async (request: Request, env: Env, url: URL): Promise<Response> => {
     case "POST /v1/ocr":
       return ocr(request, env, url);
     case "POST /v1/worker/chat/completions":
-      return workerChat(request, env);
+      return workerChat(request, env, context);
     case "POST /ingest/batch":
       return ingestBatch(request, env);
     case "POST /ingest/choice":
@@ -180,7 +180,7 @@ const failure = (request: Request, url: URL, cause: unknown): Response => {
 };
 
 export default {
-  async fetch(request: Request, settings: Env): Promise<Response> {
+  async fetch(request: Request, settings: Env, context?: ExecutionContext): Promise<Response> {
     const env = withMaintenance(settings);
     const url = new URL(request.url);
     try {
@@ -204,7 +204,7 @@ export default {
       }
       // The emailed link lands on the site; any host answers it so a local run can be tested.
       if (confirming) return await confirmLink(request, env);
-      return onSite ? await site(request, env, url) : await api(request, env, url);
+      return onSite ? await site(request, env, url) : await api(request, env, url, context);
     } catch (cause) {
       return failure(request, url, cause);
     }

@@ -1,21 +1,23 @@
 {
   "name": "doedesk-server",
   "private": true,
-  "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
-    "typecheck:worker": "tsc --noEmit",
-    "typecheck:server": "tsc --noEmit -p tsconfig.server.json",
-    "serve": "node server/main.ts",
-    "test": "node server/test/run-all.mjs",
-    "verify-release": "node server/ops/release.mjs verify"
+    "dev": "bun test/worker-dev.mjs",
+    "typecheck": "bun --bun tsc --noEmit && bun --bun tsc --noEmit -p tsconfig.server.json",
+    "typecheck:worker": "bun --bun tsc --noEmit",
+    "typecheck:server": "bun --bun tsc --noEmit -p tsconfig.server.json",
+    "serve": "bun server/main.ts",
+    "test": "bun server/test/run-all.mjs",
+    "verify-release": "bun server/ops/release.mjs verify"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251101.0",
     "@types/node": "^24.19.2",
+    "miniflare": "5.20261117.0-beta",
     "typescript": "^5.6.0",
     "wrangler": "^4.85.0"
-  }
+  },
+  "packageManager": "bun@1.4.5",
+  "license": "AGPL-3.0-or-later"
 }

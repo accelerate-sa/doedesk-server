@@ -260,7 +260,7 @@ Everything else on the list is in the password manager or is made new at the swi
 
 ## The Worker's settings during the move
 
-Set with `npx wrangler secret put NAME` or in the Worker's `vars`. All are unset in normal running.
+Set with `bun --bun wrangler secret put NAME` or in the Worker's `vars`. All are unset in normal running.
 
 | Setting | When | What it does |
 | --- | --- | --- |

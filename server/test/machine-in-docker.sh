@@ -73,7 +73,7 @@ else
 fi
 first="$(server/ops/deploy.sh --first machine 2>&1)"; first_status=$?
 [ $first_status -eq 0 ] && ok "first deploy: the release is sent, the machine is prepared, the database is made, nothing is started" || bad "first deploy" "$(echo "$first" | tail -5 | tr '\n' ' ')"
-check "install: pinned Bun and Litestream are in place, with their checksums checked" "on '/opt/doedesk/runtime/bun --version | grep -x 1.4.3 && /opt/doedesk/runtime/litestream version | grep 0.5.18'"
+check "install: pinned Bun and Litestream are in place, with their checksums checked" "on '/opt/doedesk/runtime/bun --version | grep -x 1.4.5 && /opt/doedesk/runtime/litestream version | grep 0.5.18'"
 check "install: the user has no shell and no home; settings are root's alone; the data folder is the user's alone" "on 'getent passwd doedesk | grep -q /usr/sbin/nologin && [ \"\$(sudo stat -c %a:%U /etc/doedesk)\" = 700:root ] && [ \"\$(sudo stat -c %a:%U /etc/doedesk/api.env)\" = 600:root ] && [ \"\$(sudo stat -c %a:%U /var/lib/doedesk)\" = 700:doedesk ] && [ \"\$(sudo stat -c %a:%U /var/lib/doedesk/doedesk.sqlite)\" = 600:doedesk ]'"
 check "install: running it again changes nothing and fails nothing" "on 'sudo /opt/doedesk/api/current/server/ops/install.sh'"
 check "first deploy: the API is not running yet, because it has no settings" "on '! systemctl is-active --quiet doedesk-api'"
@@ -82,7 +82,7 @@ echo "$refused" | grep -q "JWT_PRIVATE_JWK" && echo "$refused" | grep -q "ADMIN_
 on 'sudo systemctl stop doedesk-api; sudo systemctl reset-failed doedesk-api' >/dev/null 2>&1
 
 # --- Settings (made up for the rehearsal), then start ----------------------------------------------
-jwk="$(node -e 'const { generateKeyPairSync } = require("node:crypto"); console.log(JSON.stringify({ ...generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" }), kid: "rehearsal" }))')"
+jwk="$(bun -e 'const { generateKeyPairSync } = require("node:crypto"); console.log(JSON.stringify({ ...generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" }), kid: "rehearsal" }))')"
 admin="rehearsal-$(openssl rand -hex 16)"
 on "sudo tee /etc/doedesk/api.env >/dev/null" <<SETTINGS
 DOEDESK_ENV=rehearsal
@@ -94,13 +94,13 @@ ENGINE_URL=http://127.0.0.1:8080
 SETTINGS
 on 'printf "CHECK_REPLICATION=0\nCHECK_SNAPSHOT=0\n" | sudo tee /etc/doedesk/check.env >/dev/null; sudo systemctl enable --now doedesk-api doedesk-nightly.timer doedesk-geo-update.timer doedesk-check.timer' >/dev/null 2>&1
 for _ in $(seq 1 30); do on 'curl -fsS http://127.0.0.1:8787/v1/health' >/dev/null 2>&1 && break; sleep 1; done
-check "start: the API answers on the machine's loopback, as the user doedesk, under Bun" "on 'curl -fsS http://127.0.0.1:8787/v1/health | grep -q ok && [ \"\$(ps -o user= -p \$(systemctl show -p MainPID --value doedesk-api))\" = doedesk ] && curl -fsS http://127.0.0.1:8787/internal/health | grep -q \"\\\"runtime\\\":\\\"bun 1.4.3\\\"\"'"
+check "start: the API answers on the machine's loopback, as the user doedesk, under Bun" "on 'curl -fsS http://127.0.0.1:8787/v1/health | grep -q ok && [ \"\$(ps -o user= -p \$(systemctl show -p MainPID --value doedesk-api))\" = doedesk ] && curl -fsS http://127.0.0.1:8787/internal/health | grep -q \"\\\"runtime\\\":\\\"bun 1.4.5\\\"\"'"
 check "start: it listens on loopback only" "on 'ss -ltnH | grep :8787 | grep -q 127.0.0.1 && ! ss -ltnH | grep :8787 | grep -qv 127.0.0.1'"
 
 # A sign-in through an SSH tunnel, as the rehearsal on the real machine is reached.
 tunnel=$((30000 + RANDOM % 5000))
 $DOEDESK_SSH -f -N -L "$tunnel:127.0.0.1:8787" machine
-flow="$(node test/auth-flow.mjs "http://127.0.0.1:$tunnel" 2>&1)"
+flow="$(bun test/auth-flow.mjs "http://127.0.0.1:$tunnel" 2>&1)"
 echo "$flow" | grep -q "^all passed" && ok "through an SSH tunnel: the sign-in suite passes against the machine ($(echo "$flow" | grep -c '^ok') checks)" || bad "sign-in suite through the tunnel" "$(echo "$flow" | grep FAIL | head -3 | tr '\n' ' ' | cut -c1-400)"
 
 # --- The sandbox ------------------------------------------------------------------------------------
@@ -146,13 +146,13 @@ before="$(on 'readlink /opt/doedesk/api/current')"
 second="$(server/ops/deploy.sh machine 2>&1)"; second_status=$?
 after="$(on 'readlink /opt/doedesk/api/current')"
 [ $second_status -eq 0 ] && [ "$before" != "$after" ] && echo "$second" | grep -q "is live" && ok "update: a second deploy switches to the new release and the API is well on it" || bad "second deploy" "$(echo "$second" | tail -4 | tr '\n' ' ' | cut -c1-400)"
-check "update: the sign-in made before the update still works after it" "node test/auth-flow.mjs http://127.0.0.1:$tunnel | grep -q '^all passed'"
+check "update: the sign-in made before the update still works after it" "bun test/auth-flow.mjs http://127.0.0.1:$tunnel | grep -q '^all passed'"
 mapfile -t records < <(ls "$DOEDESK_RELEASE_LOG"/*.json | grep -v "sigstore.json$" | sort)
 check "release: each deploy logged one record, the second linked to the first" "[ \${#records[@]} -eq 2 ] && grep -q \"\$(shasum -a 256 \"\${records[0]}\" | cut -d' ' -f1)\" \"\${records[1]}\""
 check "release: the API serves the running release's record byte for byte" "curl -fsS http://127.0.0.1:$tunnel/v1/release | cmp -s - \"\${records[1]}\""
 if [ -n "$signed" ]; then
-  check "release: and its signature, which checks against the key, with the archive made again from the commit" "node server/ops/release.mjs verify --url http://127.0.0.1:$tunnel --key $work/release.pub --log $DOEDESK_RELEASE_LOG --no-tlog"
-  check "release: a record altered after signing fails the check" "curl -fsS http://127.0.0.1:$tunnel/v1/release | sed 's/deployedAt\": \"2/deployedAt\": \"1/' > $work/altered.json && curl -fsS http://127.0.0.1:$tunnel/v1/release/signature > $work/altered.sigstore.json && ! node server/ops/release.mjs verify --record $work/altered.json --key $work/release.pub --log $DOEDESK_RELEASE_LOG --no-tlog"
+  check "release: and its signature, which checks against the key, with the archive made again from the commit" "bun server/ops/release.mjs verify --url http://127.0.0.1:$tunnel --key $work/release.pub --log $DOEDESK_RELEASE_LOG --no-tlog"
+  check "release: a record altered after signing fails the check" "curl -fsS http://127.0.0.1:$tunnel/v1/release | sed 's/deployedAt\": \"2/deployedAt\": \"1/' > $work/altered.json && curl -fsS http://127.0.0.1:$tunnel/v1/release/signature > $work/altered.sigstore.json && ! bun server/ops/release.mjs verify --record $work/altered.json --key $work/release.pub --log $DOEDESK_RELEASE_LOG --no-tlog"
 else
   check "release: unsigned, the API says so" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$tunnel/v1/release/signature)\" = 404 ]"
 fi

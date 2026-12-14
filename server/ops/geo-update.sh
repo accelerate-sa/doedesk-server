@@ -11,7 +11,7 @@
 # Settings (all have defaults for the machine):
 #   DOEDESK_GEO_FILE     where the file lives          /var/lib/doedesk/geo/country.ddgeo
 #   DOEDESK_GEO_WORK     scratch space, about 700 MB   /var/lib/doedesk/tmp
-#   DOEDESK_RUNTIME      bun or node                   /opt/doedesk/runtime/bun
+#   DOEDESK_RUNTIME      bun                   /opt/doedesk/runtime/bun
 #   DOEDESK_GEO_EXPECT   checks the new file must pass, as "ip=CODE ip=CODE"
 set -euo pipefail
 

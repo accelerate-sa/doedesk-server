@@ -3,7 +3,7 @@
 // What is new in `server/`, tested piece by piece, on whichever runtime runs this file:
 //
 //   bun server/test/unit.ts
-//   node server/test/unit.ts
+//   bun server/test/unit.ts
 //
 // Country lookup (and that every failure ends as "not known"), the rule for whose address a
 // request carries, the settings the server refuses to start with, the mail it sends, and the
@@ -482,7 +482,7 @@ try {
 
   const startStub = async (mode: string): Promise<{ port: number; stop: () => void; folder: string }> => {
     const stubFolder = mkdtempSync(join(folder, "smtp-"));
-    const child = spawn("node", [join(HERE, "smtp-stub.mjs"), stubFolder], { env: { ...process.env, STUB_MODE: mode }, stdio: ["ignore", "pipe", "inherit"] });
+    const child = spawn("bun", [join(HERE, "smtp-stub.mjs"), stubFolder], { env: { ...process.env, STUB_MODE: mode }, stdio: ["ignore", "pipe", "inherit"] });
     const port = await new Promise<number>((resolve, reject) => {
       child.stdout.once("data", (chunk: Buffer) => resolve((JSON.parse(chunk.toString()) as { port: number }).port));
       child.once("exit", () => reject(new Error("the mail stand-in did not start")));

@@ -7,7 +7,7 @@
 //   - the owner's views render with data for many accounts, and their CSV exports are correct;
 //   - none of it can be reached without the admin key.
 //
-//   node test/usage-metering.mjs
+//   bun test/usage-metering.mjs
 //
 // It starts its own copy of the service on a throwaway database, with a stand-in for the engine
 // (see local-service.mjs). No real engine is called.
@@ -310,14 +310,14 @@ try {
   const oldTotal = sumOf([...oldDaily, data.monthly.find((row) => row.user_id === rolled.id)]);
   const byMonth = async () => (await call("GET", `/admin/accounts/${rolled.id}`, { headers: admin })).text.split("By month")[1];
   const before = await byMonth();
-  const scheduled = await call("GET", "/cdn-cgi/handler/scheduled");
+  const scheduled = await call("GET", "/cdn-cgi/local/scheduled");
   expect("the nightly job runs", scheduled.status === 200, scheduled);
   same("roll-up: days past their keeping time are gone", service.query("SELECT COUNT(*) AS rows FROM usage_daily WHERE user_id = ? AND day < ?", rolled.id, `${oldMonth}-32`)[0].rows, 0);
   same("roll-up: their month's total holds everything they held, added to what was there", counters(service.query("SELECT * FROM usage WHERE user_id = ? AND month = ?", rolled.id, oldMonth)[0]), oldTotal);
   same("roll-up: a day inside the keeping time stays", service.query("SELECT COUNT(*) AS rows FROM usage_daily WHERE user_id = ? AND day = ?", rolled.id, dayOf(399))[0].rows, 1);
   same("roll-up: nothing recent was touched", counters(dailyRow(metered.id, "desktop")), expected);
   expect("roll-up: the account's months read the same before and after", before.includes(`>${new Intl.NumberFormat("en-US").format(oldTotal.detect_characters)}</td>`) && before === (await byMonth()), before);
-  await call("GET", "/cdn-cgi/handler/scheduled");
+  await call("GET", "/cdn-cgi/local/scheduled");
   same("roll-up: running it again changes nothing", counters(service.query("SELECT * FROM usage WHERE user_id = ? AND month = ?", rolled.id, oldMonth)[0]), oldTotal);
 
   // --- The owner's views, checked against the rows in the database --------------------------------

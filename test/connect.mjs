@@ -10,7 +10,7 @@
 //     and later, without being lost, when it does not; and the person's copy of their data
 //     includes what the relay holds, or says that it could not be asked.
 //
-//   node test/connect.mjs
+//   bun test/connect.mjs
 //
 // It starts two copies of the service on throwaway databases and a stand-in for the relay.
 // Nothing outside this machine is called.
@@ -136,7 +136,7 @@ const against = (service) => {
     same("no relay: the copy of the account's data does not mention DoeDesk Connect", [copy.status, "doedeskConnect" in (copy.json ?? {})], [200, false]);
     const deleted = await call("DELETE", "/v1/me", { token: web.token });
     same("no relay: the account is deleted and nothing is left waiting", [deleted.status, deleted.json?.deleted, count("users WHERE id = ?", web.accountId), count("connect_erasures")], [200, true, 0, 0]);
-    same("no relay: the nightly job has nothing to send and runs", (await call("GET", "/cdn-cgi/handler/scheduled")).status, 200);
+    same("no relay: the nightly job has nothing to send and runs", (await call("GET", "/cdn-cgi/local/scheduled")).status, 200);
   } finally {
     await service.stop();
   }
@@ -151,7 +151,7 @@ const against = (service) => {
   const service = await startLocalService({ vars: { RELAY_ADMIN_URL: `${relay.origin}/`, RELAY_ADMIN_SECRET: RELAY_SECRET, JWT_ADDITIONAL_PUBLIC_JWKS: JSON.stringify([{ ...nextKey, kid: "ignored" }]) } });
   const { call, admin, count, signIn, relayToken } = against(service);
   const asked = (method, accountId, suffix = "") => relay.seen.filter((request) => request.method === method && request.path === `/internal/accounts/${accountId}${suffix}`);
-  const nightly = () => call("GET", "/cdn-cgi/handler/scheduled");
+  const nightly = () => call("GET", "/cdn-cgi/local/scheduled");
   try {
     // --- Two keys ---------------------------------------------------------------------------------
     const jwks = await call("GET", "/.well-known/jwks.json");

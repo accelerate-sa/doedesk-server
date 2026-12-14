@@ -11,8 +11,8 @@
 // sign-in email really sent (to a stand-in mail server) and followed to a session, the limit on
 // documents read at once, and the limit on a request's size.
 //
-//   node server/test/features.mjs                             the Worker (wrangler dev)
-//   DOEDESK_TEST_TARGET=bun node server/test/features.mjs     the server, on Bun (or node)
+//   bun server/test/features.mjs                             the Worker (Miniflare)
+//   DOEDESK_TEST_TARGET=bun bun server/test/features.mjs     the server, on Bun
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { createServer } from "node:http";
@@ -118,8 +118,8 @@ const rawMail = (to, subject) =>
 
     const dashboard = note(await call("GET", "/admin", { headers: admin }));
     expect("freeze: the owner's dashboard still opens", dashboard.status === 200 && dashboard.text.includes("<html"), dashboard.status);
-    const night = note(await call("GET", "/cdn-cgi/handler/scheduled"));
-    const mail = await fetch(`${service.base}/cdn-cgi/handler/email?from=${encodeURIComponent("writer@elsewhere.example")}&to=${encodeURIComponent("privacy@doedesk.com")}`, { method: "POST", body: rawMail("privacy@doedesk.com", "During the move") });
+    const night = note(await call("GET", "/cdn-cgi/local/scheduled"));
+    const mail = await fetch(`${service.base}/cdn-cgi/local/email?from=${encodeURIComponent("writer@elsewhere.example")}&to=${encodeURIComponent("privacy@doedesk.com")}`, { method: "POST", body: rawMail("privacy@doedesk.com", "During the move") });
     expect("freeze: the nightly job does nothing; contact mail is forwarded to the owner and not stored", night.status === 200 && mail.status === 200 && service.log().includes("rcptTo: owner@mailbox.example"), [night.status, mail.status, service.log().slice(-300)]);
 
     same("freeze: not one row in any table changed, the session's date of last use included", snapshot(service) === before, true);
@@ -243,7 +243,7 @@ if (ON_SERVER) {
     ).bytes,
   );
   const smtpFolder = mkdtempSync(join(folder, "smtp-"));
-  const smtp = spawn("node", [join(HERE, "smtp-stub.mjs"), smtpFolder], { stdio: ["ignore", "pipe", "inherit"] });
+  const smtp = spawn("bun", [join(HERE, "smtp-stub.mjs"), smtpFolder], { stdio: ["ignore", "pipe", "inherit"] });
   const smtpPort = await new Promise((resolve) => smtp.stdout.once("data", (chunk) => resolve(JSON.parse(chunk.toString()).port)));
   const forwardSecret = "f".repeat(48);
   // No EXPOSE_LOGIN_SECRETS here: the country comes from the address, and the email is really sent.

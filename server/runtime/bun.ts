@@ -13,7 +13,7 @@ const openDatabase = (path: string, options: OpenOptions = {}): SqliteDriver => 
   const driver: SqliteDriver = {
     // `query` keeps each prepared statement, so a statement is compiled once.
     // One difference from D1 that cannot be removed here: Bun hands a whole number to SQLite as an
-    // integer, where D1 (and Node) hand every number over as a float. It shows only where SQL looks
+    // integer, where D1 hands every number over as a float. It shows only where SQL looks
     // at a bound number's type: `typeof(?)`, a number joined to text (`'k:' || ?` gives k:60, not
     // k:60.0), or dividing by one. No statement in `src/` does any of those today;
     // server/test/d1-parity.mjs pins the difference to exactly that.

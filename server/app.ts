@@ -182,11 +182,11 @@ export const createApp = (dependencies: AppDependencies): App => {
 
   /** Stand-ins for wrangler's local triggers, so the same test suites run here. Test stage only. */
   const testHook = async (request: Request, url: URL): Promise<Response | null> => {
-    if (url.pathname === "/cdn-cgi/handler/scheduled") {
+    if (url.pathname === "/cdn-cgi/local/scheduled") {
       await worker.scheduled({} as ScheduledController, env);
       return new Response("ok");
     }
-    if (url.pathname === "/cdn-cgi/handler/email" && request.method === "POST") {
+    if (url.pathname === "/cdn-cgi/local/email" && request.method === "POST") {
       const raw = await request.text();
       const headers = new Headers();
       for (const line of raw.split(/\r?\n\r?\n/)[0]?.split(/\r?\n/) ?? []) {

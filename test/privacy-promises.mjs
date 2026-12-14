@@ -12,7 +12,7 @@
 //   - sign-ins expire, the emailed link's secret is in no web address, new accounts can be refused
 //     by country, and nothing that names an account reaches the service's log.
 //
-//   node test/privacy-promises.mjs
+//   bun test/privacy-promises.mjs
 //
 // It starts two copies of the service on throwaway databases, with stand-ins for the engine, SMS and
 // mail (see local-service.mjs). Nothing outside this machine is called.
@@ -257,7 +257,7 @@ const against = (service) => {
     return { start, poll, token: poll.json?.token, accountId: poll.json?.account?.id };
   };
   const sendMail = (to, subject, text = "Hello") =>
-    fetch(`${service.base}/cdn-cgi/handler/email?from=${encodeURIComponent("writer@elsewhere.example")}&to=${encodeURIComponent(to)}`, { method: "POST", body: rawMail(to, subject, text) });
+    fetch(`${service.base}/cdn-cgi/local/email?from=${encodeURIComponent("writer@elsewhere.example")}&to=${encodeURIComponent(to)}`, { method: "POST", body: rawMail(to, subject, text) });
   return { call, admin, adminPost, count, confirm, signIn, sendMail };
 };
 
@@ -667,7 +667,7 @@ const mustNotBeLogged = new Set();
     expect("retention: the privacy page shows the same table, with each period", (await call("GET", "/admin/privacy", { headers: admin })).text.includes("24 months without use") && privacyPage.text.includes("Due now"));
 
     const proofBefore = service.query("SELECT user_id, account_closed_at FROM acceptances WHERE user_id = ?", id("unused-past"))[0];
-    const night = await call("GET", "/cdn-cgi/handler/scheduled");
+    const night = await call("GET", "/cdn-cgi/local/scheduled");
     same("retention: the nightly job runs", night.status, 200);
     const ids = (table, column = "id") => service.query(`SELECT ${column} AS v FROM ${table}`).map((row) => row.v);
     same("retention: sign-in attempts go a day after they expire, not before; one for a deleted account goes with it", ids("login_requests").filter((v) => v.startsWith("attempt-")), ["attempt-kept"]);
@@ -684,7 +684,7 @@ const mustNotBeLogged = new Set();
     same("retention: an ended confirmation goes, a test message goes after a day, old counters go and the SMS count stays", [ids("deletion_receipts", "token_hash").filter((v) => v.startsWith("receipt-")), service.query("SELECT raw FROM test_inbox WHERE address = 'e2e-abcdefgh@doedesk.com'").map((row) => row.raw), count("rate_limits WHERE key = 'mail:ip:203.0.113.9:3600'"), count("rate_limits WHERE key = 'sms:all:86400' AND count = 7")], [["receipt-kept"], ["new"], 1, 1]);
     same("retention: the bystander's account, sign-in, usage and acceptance are untouched", [count("sessions WHERE user_id = ?", id("bystander")), count("usage_daily WHERE user_id = ?", id("bystander")), count("usage WHERE user_id = ?", id("bystander")), count("acceptances WHERE user_id = ? AND account_closed_at IS NULL", id("bystander"))], [1, 1, 1, 1]);
     const afterNight = snapshot();
-    await call("GET", "/cdn-cgi/handler/scheduled");
+    await call("GET", "/cdn-cgi/local/scheduled");
     const secondReport = (await call("GET", "/admin/retention.json", { headers: admin })).json;
     expect("retention: running it again changes nothing, and the dry run then counts nothing", snapshot() === afterNight && secondReport.rules.every((item) => item.rows === 0 || item.id === "rate_limit_counters"), secondReport.rules.filter((item) => item.rows !== 0));
     const runNow = await adminPost("/admin/retention", { confirm: "RUN" });

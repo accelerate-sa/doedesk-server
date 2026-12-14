@@ -3,7 +3,7 @@
 // A mail submission server for tests: speaks enough SMTP to take one message per connection, with
 // STARTTLS on a certificate made for the run. Stands in for Oracle Email Delivery.
 //
-//   node server/test/smtp-stub.mjs <folder>
+//   bun server/test/smtp-stub.mjs <folder>
 //
 // Prints {"port": N} when it listens. Each message it accepts is appended to <folder>/messages.jsonl
 // as { tls, user, password, from, to, data }. Behaviour is switched by STUB_MODE:

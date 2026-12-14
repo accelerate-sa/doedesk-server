@@ -113,7 +113,7 @@ const outgoing = (body: unknown, upstream: WorkerUpstream): Record<string, unkno
 /** A token count as the worker reports it; anything that is not a count is none. */
 const tokens = (value: unknown): number => (typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0);
 
-export const workerChat = async (request: Request, env: Env): Promise<Response> => {
+export const workerChat = async (request: Request, env: Env, context?: ExecutionContext): Promise<Response> => {
   const account = await authenticate(request, env);
   // First of all: an account the worker is not included for is refused before its request is
   // read, and before anything says whether its region has a worker. Nothing is counted.
@@ -262,11 +262,12 @@ export const workerChat = async (request: Request, env: Env): Promise<Response> 
   // gone, so nobody waits for it, and a record that names another place is counted like the rest.
   const generationId = response.headers.get("x-generation-id") ?? (typeof completion.id === "string" ? completion.id : null);
   if (!offRegion && generationId !== null && recordCheckDue(upstream)) {
-    void servedWhereRequired(upstream, generationId).then(async (asRequired) => {
+    const verification = servedWhereRequired(upstream, generationId).then(async (asRequired) => {
       if (asRequired === true) return;
       console.error(asRequired === null ? "worker_record_unread" : "worker_off_region", upstream.region);
       if (asRequired === false) await meterQuietly(env, who, { worker_off_region: 1 });
     });
+    context?.waitUntil(verification);
   }
 
   await meter(env, who, {

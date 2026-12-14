@@ -15,8 +15,8 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
+import { Database } from "bun:sqlite";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const DATABASE_NAME = "doedesk-cloud";
@@ -30,8 +30,8 @@ const INTERNAL =
 const quoteName = (name) => `"${String(name).replace(/"/g, '""')}"`;
 
 const wrangler = (args, { cwd = ROOT } = {}) => {
-  // Run from the repository so that `npx` finds the project's own wrangler, whatever folder it then works in.
-  const result = spawnSync(join(ROOT, "node_modules", ".bin", "wrangler"), args, { cwd, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024, env: { ...process.env, CI: "1", NO_COLOR: "1" } });
+  // Resolve the installed CLI from the repository even when migrating from a temporary directory.
+  const result = spawnSync("bun", [join(ROOT, "node_modules", "wrangler", "bin", "wrangler.js"), ...args], { cwd, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024, env: { ...process.env, CI: "1", NO_COLOR: "1" } });
   if (result.status !== 0) {
     // wrangler's own words, which name the command and the error and hold no row.
     throw new Error(`wrangler ${args.slice(0, 3).join(" ")} failed: ${(result.stderr || result.stdout).split("\n").filter((line) => line.trim() !== "").slice(-4).join(" | ").slice(0, 600)}`);
@@ -39,12 +39,19 @@ const wrangler = (args, { cwd = ROOT } = {}) => {
   return result.stdout;
 };
 
+// A detached WAL-mode snapshot has no shared-memory file. macOS SQLite cannot
+// open it read-only as a live database. Never ignore an outstanding journal.
+const openSnapshot = (file) => {
+  const detached = ["-wal", "-shm", "-journal"].every((suffix) => !existsSync(file + suffix));
+  return new Database(detached ? pathToFileURL(file).href + "?immutable=1" : file, { readonly: true });
+};
+
 /** Opens a source. `query(statements)` runs read-only statements and gives one array of rows per statement. */
 export const openSource = (spec) => {
   if (spec.startsWith("sqlite:")) {
     const file = resolve(spec.slice(7));
     if (!existsSync(file)) throw new Error(`No such file: ${file}`);
-    const database = new DatabaseSync(file, { readOnly: true });
+    const database = openSnapshot(file);
     return {
       spec,
       kind: "sqlite",
@@ -210,7 +217,7 @@ export const exportD1 = (spec, file) => {
  */
 export const importExport = (exportFile, databaseFile) => {
   if (existsSync(databaseFile)) throw new Error(`${databaseFile} exists. Import into a new file.`);
-  const database = new DatabaseSync(databaseFile);
+  const database = new Database(databaseFile);
   try {
     chmodSync(databaseFile, 0o600);
     // An export lists tables in an order of its own; references are checked once everything is in.
@@ -226,7 +233,7 @@ export const importExport = (exportFile, databaseFile) => {
   }
   // The journal mode is kept in the file. Set on a connection of its own: SQLite will not change it
   // while a statement from the checks above is still held.
-  const settled = new DatabaseSync(databaseFile);
+  const settled = new Database(databaseFile);
   try {
     settled.exec("PRAGMA journal_mode = WAL");
     settled.exec("PRAGMA wal_checkpoint(TRUNCATE)");
@@ -248,7 +255,7 @@ const CHUNK_CHARACTERS = 20_000;
  * Returns the SQL as a list of statements.
  */
 export const backCopySql = (databaseFile) => {
-  const database = new DatabaseSync(databaseFile, { readOnly: true });
+  const database = openSnapshot(databaseFile);
   try {
     const objects = database.prepare(`SELECT type, name, sql FROM sqlite_master WHERE ${INTERNAL} AND sql IS NOT NULL ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, rowid`).all();
     const tables = objects.filter((object) => object.type === "table");

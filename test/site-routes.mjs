@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Accelerate Technology Establishment
 // The site's own routes on the Worker: the download page, the stable link to each installer, and
 // the articles.
-// Needs the built site (`pnpm run build:site`, which writes web/dist).
+// Needs the built site (`bun run build:site`, which writes web/dist).
 //
-//   node test/site-routes.mjs
+//   bun test/site-routes.mjs
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,7 @@ const expect = (label, condition, detail = null) => {
 const same = (label, actual, expected) => expect(label, JSON.stringify(actual) === JSON.stringify(expected), { actual, expected });
 
 if (!existsSync(join(ROOT, "web", "dist", "download.html"))) {
-  console.log("FAIL web/dist has no download page: run `pnpm run build:site` first");
+  console.log("FAIL web/dist has no download page: run `bun run build:site` first");
   process.exit(1);
 }
 

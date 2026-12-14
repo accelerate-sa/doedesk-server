@@ -2,11 +2,11 @@
 // Copyright (C) 2026 Accelerate Technology Establishment
 // Runs every suite against every form of the service and prints one line per run.
 //
-//   node server/test/run-all.mjs                 everything (about ten minutes)
-//   node server/test/run-all.mjs bun node        only those targets (worker, bun, node)
+//   bun server/test/run-all.mjs                 everything (about ten minutes)
+//   bun server/test/run-all.mjs bun             server only (or: worker)
 //
 // The four suites that existed before the move run unchanged against the Worker and against the
-// server on Bun and on Node. The suites written for the move run where they apply.
+// server on Bun. The suites written for the move run where they apply.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -16,12 +16,12 @@ import { startServerService, startWorkerService } from "../../test/local-service
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
-const targets = ["worker", "bun", "node"].filter((target) => wanted.length === 0 || wanted.includes(target));
-const NODE = ["node", "--disable-warning=ExperimentalWarning"];
+const targets = wanted.length ? wanted : ["worker", "bun"];
+if (targets.some((target) => !["worker", "bun"].includes(target))) throw new Error("Expected worker or bun");
 
-const run = (command, args, env = {}) =>
+const run = (args, env = {}) =>
   new Promise((resolve) => {
-    const child = spawn(command, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("bun", args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     child.stdout.on("data", (chunk) => (out += chunk));
     child.stderr.on("data", (chunk) => (out += chunk));
@@ -40,22 +40,21 @@ const record = async (suite, target, work) => {
 
 // Needs no service. The legal documents are not in the public repository; the check runs where they are.
 if (existsSync(join(ROOT, "legal")) || process.env.DOEDESK_LEGAL_DIR !== undefined) {
-  await record("legal-versions", "-", () => run(NODE[0], [...NODE.slice(1), "test/legal-versions.mjs"]));
+  await record("legal-versions", "-", () => run(["test/legal-versions.mjs"]));
 } else {
   console.log("skip  legal-versions                -        no legal/ folder here (it is not published)");
 }
-await record("d1-parity", "all", () => run(NODE[0], [...NODE.slice(1), "server/test/d1-parity.mjs"]));
-if (targets.includes("bun")) await record("unit", "bun", () => run("bun", ["server/test/unit.ts"]));
-if (targets.includes("node")) await record("unit", "node", () => run(NODE[0], [...NODE.slice(1), "server/test/unit.ts"]));
+await record("d1-parity", "all", () => run(["server/test/d1-parity.mjs"]));
+if (targets.includes("bun")) await record("unit", "bun", () => run(["server/test/unit.ts"]));
 
 for (const target of targets) {
   const env = { DOEDESK_TEST_TARGET: target };
   // auth-flow takes the address of a service that is already running.
-  const start = (options = {}) => (target === "worker" ? startWorkerService(options) : startServerService({ ...options, runtime: target }));
+  const start = (options = {}) => (target === "worker" ? startWorkerService(options) : startServerService(options));
   await record("auth-flow", target, async () => {
     const service = await start();
     try {
-      const result = await run(NODE[0], [...NODE.slice(1), "test/auth-flow.mjs", service.base]);
+      const result = await run(["test/auth-flow.mjs", service.base]);
       // On the server this machine's own address is in no country: the email-only branch runs.
       if (target !== "worker" && !/country: null methods: email/.test(result.out)) return { ...result, code: 1, failed: [...result.failed, "FAIL the caller's country should not be known here"] };
       return result;
@@ -78,7 +77,7 @@ for (const target of targets) {
       writeFileSync(join(folder, "country.ddgeo"), (await buildGeo(lines(), { source: "loopback-in-sa", minimums: { v4: 1, v6: 1, countries: 1 } })).bytes);
       const service = await start({ vars: { DOEDESK_GEO_FILE: join(folder, "country.ddgeo") } });
       try {
-        const result = await run(NODE[0], [...NODE.slice(1), "test/auth-flow.mjs", service.base]);
+        const result = await run(["test/auth-flow.mjs", service.base]);
         if (!/country: SA methods: phone,email/.test(result.out)) return { ...result, code: 1, failed: [...result.failed, "FAIL the phone branch did not run: the country was not SA"] };
         return result;
       } finally {
@@ -87,25 +86,25 @@ for (const target of targets) {
       }
     });
   }
-  await record("usage-metering", target, () => run(NODE[0], [...NODE.slice(1), "test/usage-metering.mjs"], env));
-  await record("worker-chat", target, () => run(NODE[0], [...NODE.slice(1), "test/worker-chat.mjs"], env));
-  await record("privacy-promises", target, () => run(NODE[0], [...NODE.slice(1), "test/privacy-promises.mjs"], env));
-  await record("connect", target, () => run(NODE[0], [...NODE.slice(1), "test/connect.mjs"], env));
-  await record("ocr-layout", target, () => run(NODE[0], [...NODE.slice(1), "test/ocr-layout.mjs"], env));
-  await record("azure-di", target, () => run(NODE[0], [...NODE.slice(1), "test/azure-di.mjs"], env));
-  await record("features", target, () => run(NODE[0], [...NODE.slice(1), "server/test/features.mjs"], env));
+  await record("usage-metering", target, () => run(["test/usage-metering.mjs"], env));
+  await record("worker-chat", target, () => run(["test/worker-chat.mjs"], env));
+  await record("privacy-promises", target, () => run(["test/privacy-promises.mjs"], env));
+  await record("connect", target, () => run(["test/connect.mjs"], env));
+  await record("ocr-layout", target, () => run(["test/ocr-layout.mjs"], env));
+  await record("azure-di", target, () => run(["test/azure-di.mjs"], env));
+  await record("features", target, () => run(["server/test/features.mjs"], env));
   // The site is served by the Worker only.
   if (target === "worker") {
     // The site is not published with the server code: without web/ there is nothing to check.
-    if (existsSync(join(ROOT, "web"))) await record("site-routes", target, () => run(NODE[0], [...NODE.slice(1), "test/site-routes.mjs"], env));
+    if (existsSync(join(ROOT, "web"))) await record("site-routes", target, () => run(["test/site-routes.mjs"], env));
     else console.log("skip  site-routes                   worker   no web/ folder here (it is not published)");
   }
   if (target !== "worker") {
-    await record("lifecycle", target, () => run(NODE[0], [...NODE.slice(1), "server/test/lifecycle.mjs"], env));
-    await record("handoff (worker + server)", target, () => run(NODE[0], [...NODE.slice(1), "server/test/handoff.mjs"], env));
-    await record("migration", target, () => run(NODE[0], [...NODE.slice(1), "server/test/migration.mjs"], env));
-    await record("release", target, () => run(NODE[0], [...NODE.slice(1), "server/test/release.mjs"], env));
-    await record("nothing-kept", target, () => run(NODE[0], [...NODE.slice(1), "server/test/nothing-kept.mjs"], env));
+    await record("lifecycle", target, () => run(["server/test/lifecycle.mjs"], env));
+    await record("handoff (worker + server)", target, () => run(["server/test/handoff.mjs"], env));
+    await record("migration", target, () => run(["server/test/migration.mjs"], env));
+    await record("release", target, () => run(["server/test/release.mjs"], env));
+    await record("nothing-kept", target, () => run(["server/test/nothing-kept.mjs"], env));
   }
 }
 

@@ -1,0 +1,6 @@
+# Use the platform binaries from the lockfile, not Node-based postinstall scripts.
+[install]
+ignoreScripts = true
+
+[run]
+bun = true

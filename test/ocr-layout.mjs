@@ -8,14 +8,14 @@
 //   - an engine that cannot say where the words are, or says something that is not a layout,
 //     gives an answer without `layout`, which tells the app not to send the image.
 //
-//   node test/ocr-layout.mjs                                     the Worker (wrangler dev)
-//   DOEDESK_TEST_TARGET=bun node test/ocr-layout.mjs             the server, on Bun (or node)
-//   DOEDESK_APP_GATEWAY=<app>/packages/privacy-gateway node test/ocr-layout.mjs
+//   bun test/ocr-layout.mjs                                     the Worker (Miniflare)
+//   DOEDESK_TEST_TARGET=bun bun test/ocr-layout.mjs             the server, on Bun
+//   DOEDESK_APP_GATEWAY=<app>/packages/privacy-gateway bun test/ocr-layout.mjs
 //                                                                also runs the app's own parser
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 
-import { client, LETTER_READ, sha256Hex, startLocalService } from "./local-service.mjs";
+import { client, pollLocal, LETTER_READ, sha256Hex, startLocalService } from "./local-service.mjs";
 
 let failures = 0;
 const expect = (label, condition, detail = null) => {
@@ -125,20 +125,20 @@ try {
     [submitted.status, opLocation],
   );
   const localOp = (opLocation ?? "").replace(/^https:/, "http:");
-  const foreignPoll = await fetch(localOp, { headers: { authorization: `Bearer ${TOKEN_B}` } });
+  const foreignPoll = await pollLocal(service.base, localOp, { headers: { authorization: `Bearer ${TOKEN_B}` } });
   expect("another account cannot poll someone else's async reading operation", foreignPoll.status === 404, foreignPoll.status);
-  const pollRunning = await fetch(localOp, { headers: { authorization: `Bearer ${TOKEN}` } });
+  const pollRunning = await pollLocal(service.base, localOp, { headers: { authorization: `Bearer ${TOKEN}` } });
   expect("first poll while still running answers 202 without metering", pollRunning.status === 202, pollRunning.status);
   const midCount = service.query("SELECT SUM(ocr_files) AS files, SUM(ocr_pages) AS pages FROM usage_daily WHERE user_id = ?", person)[0];
   same("running async operation has not been metered yet", [Number(midCount?.files), Number(midCount?.pages)], [5, 5]);
-  const pollDone = await fetch(localOp, { headers: { authorization: `Bearer ${TOKEN}` } });
+  const pollDone = await pollLocal(service.base, localOp, { headers: { authorization: `Bearer ${TOKEN}` } });
   const doneJson = await pollDone.json();
   expect(
     "completed async reading answers 200 with text, pages and multi-page layout",
     pollDone.status === 200 && doneJson?.text === "Hello World" && doneJson?.pages === 3 && doneJson?.layout?.pages?.length === 3,
     [pollDone.status, doneJson],
   );
-  const pollAgain = await fetch(localOp, { headers: { authorization: `Bearer ${TOKEN}` } });
+  const pollAgain = await pollLocal(service.base, localOp, { headers: { authorization: `Bearer ${TOKEN}` } });
   expect("polling a completed operation again still answers 200", pollAgain.status === 200, pollAgain.status);
   const afterAsync = service.query(
     "SELECT SUM(ocr_files) AS files, SUM(ocr_pages) AS pages, SUM(ocr_pdf_files) AS pdf_files, SUM(ocr_pdf_pages) AS pdf_pages FROM usage_daily WHERE user_id = ?",

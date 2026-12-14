@@ -1,4 +1,4 @@
-// The API handlers in src/ as a Cloudflare Worker with a local D1 database, for `wrangler dev` and
+// The API handlers in src/ as a Cloudflare Worker with a local D1 database, for `bun run dev` and
 // the test suites only (test/local-service.mjs). Production runs the same handlers on a machine of
 // its own (server/); nothing in this repository deploys a Worker.
 //

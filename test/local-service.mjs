@@ -4,9 +4,9 @@
 // applied, a stand-in for the detection and reading engine, and the service pointed at both.
 //
 // The service is started in one of its two forms, chosen by DOEDESK_TEST_TARGET:
-//   worker (default)   the Cloudflare Worker, under `wrangler dev`, on a local D1 database
-//   bun, node          the server adapter (`server/main.ts`) on that runtime, on a SQLite file
-// The suites are the same for all three; that is the point.
+//   worker (default)   the Cloudflare Worker, under Miniflare, on a local D1 database
+//   bun                the server adapter (`server/main.ts`) on that on a SQLite file
+// The suites are the same for both; that is the point.
 //
 // Nothing here reaches a real engine, the production database or `.dev.vars`: wrangler is given its own
 // env file (which stops it loading `.dev.vars`), and the server its own environment, made up for
@@ -17,7 +17,7 @@ import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFile
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { Database } from "bun:sqlite";
 import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -385,7 +385,7 @@ export const startWorkerStubs = async ({ failWith = "", without = [] } = {}) => 
 };
 
 const wrangler = (args, options = {}) => {
-  const result = spawnSync("npx", ["wrangler", ...args], { cwd: ROOT, encoding: "utf8", ...options });
+  const result = spawnSync("bun", ["--bun", "wrangler", ...args], { cwd: ROOT, encoding: "utf8", ...options });
   if (result.status !== 0) throw new Error(`wrangler ${args.join(" ")} failed:\n${result.stdout}\n${result.stderr}`);
   return result.stdout;
 };
@@ -400,11 +400,11 @@ export const TARGET = process.env.DOEDESK_TEST_TARGET ?? "worker";
 export const startLocalService = (options = {}) => (TARGET === "worker" ? startWorkerService(options) : startServerService(options));
 
 /**
- * The server adapter on Bun or Node. `vars` may also carry the server's own settings (DOEDESK_…).
+ * The server adapter on Bun. `vars` may also carry the server's own settings (DOEDESK_…).
  * The answer has the same shape as the Worker's, plus `child`, `folder` and `databaseFile` for
  * tests of things only the server has (shutdown, restart).
  */
-export const startServerService = async ({ seedSql, vars = {}, runtime = TARGET === "node" ? "node" : "bun", port, folder: given, engine: givenEngine } = {}) => {
+export const startServerService = async ({ seedSql, vars = {}, port, folder: given, engine: givenEngine } = {}) => {
   const folder = given ?? mkdtempSync(join(process.env.DOEDESK_TEST_DIR ?? tmpdir(), "doedesk-server-"));
   const databaseFile = join(folder, "doedesk.sqlite");
   const adminKey = `test-admin-${randomBytes(12).toString("hex")}`;
@@ -430,9 +430,8 @@ export const startServerService = async ({ seedSql, vars = {}, runtime = TARGET 
     AUTHENTICA_API_KEY: "stub",
     ...vars,
   };
-  const command = runtime === "node" ? ["node", "--disable-warning=ExperimentalWarning"] : ["bun"];
   const run = (script, args = []) => {
-    const result = spawnSync(command[0], [...command.slice(1), join(ROOT, "server", script), ...args], { cwd: ROOT, encoding: "utf8", env: environment });
+    const result = spawnSync("bun", [join(ROOT, "server", script), ...args], { cwd: ROOT, encoding: "utf8", env: environment });
     if (result.status !== 0) throw new Error(`${script} failed:\n${result.stdout}\n${result.stderr}`);
     return result.stdout;
   };
@@ -442,7 +441,7 @@ export const startServerService = async ({ seedSql, vars = {}, runtime = TARGET 
     if (process.env.DOEDESK_TEST_BASE_DB) copyFileSync(process.env.DOEDESK_TEST_BASE_DB, databaseFile);
     run("migrate.ts");
     if (seedSql !== undefined) {
-      const database = new DatabaseSync(databaseFile);
+      const database = new Database(databaseFile);
       try {
         database.exec("PRAGMA foreign_keys = ON");
         database.exec(seedSql);
@@ -454,7 +453,7 @@ export const startServerService = async ({ seedSql, vars = {}, runtime = TARGET 
   // A database brought from elsewhere has this service's tables; a layer beside the service
   // (server/extension.ts), when there is one, needs its own before the server will start.
   if (given !== undefined) run("migrate.ts", ["--layer"]);
-  const child = spawn(command[0], [...command.slice(1), join(ROOT, "server", "main.ts")], { cwd: ROOT, env: environment, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn("bun", [join(ROOT, "server", "main.ts")], { cwd: ROOT, env: environment, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   child.stdout.on("data", (chunk) => (log += chunk));
   child.stderr.on("data", (chunk) => (log += chunk));
@@ -483,17 +482,17 @@ export const startServerService = async ({ seedSql, vars = {}, runtime = TARGET 
   }
   /** Reads the database file directly, so a test checks the rows and not the service's word. */
   const query = (sql, ...values) => {
-    const database = new DatabaseSync(databaseFile, { readOnly: true });
+    const database = new Database(databaseFile, { readonly: true });
     try {
       return database.prepare(sql).all(...values);
     } finally {
       database.close();
     }
   };
-  return { base, adminKey, engine, query, stop, log: () => log, child, end, exited, folder, databaseFile, environment, run, runtime };
+  return { base, adminKey, engine, query, stop, log: () => log, child, end, exited, folder, databaseFile, environment, run };
 };
 
-/** The Worker under `wrangler dev`. `host` is the name it believes it is answering as. */
+/** The Worker under Miniflare. `host` is the name it believes it is answering as. */
 export const startWorkerService = async ({ seedSql, vars = {}, host = "api.doedesk.com" } = {}) => {
   const folder = mkdtempSync(join(process.env.DOEDESK_TEST_DIR ?? tmpdir(), "doedesk-usage-"));
   const state = join(folder, "state");
@@ -522,26 +521,9 @@ export const startWorkerService = async ({ seedSql, vars = {}, host = "api.doede
   }
 
   const port = await freePort();
-  const child = spawn(
-    "npx",
-    [
-      "wrangler",
-      "dev",
-      // The routes are custom domains; without the host wrangler answers as the site.
-      "--host",
-      host,
-      "--port",
-      String(port),
-      "--inspector-port",
-      String(await freePort()),
-      "--persist-to",
-      state,
-      "--env-file",
-      envFile,
-      "--show-interactive-dev-session=false",
-    ],
-    { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], detached: true },
-  );
+  const child = spawn("bun", ["test/worker-dev.mjs", host, String(port), state, envFile], {
+    cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], detached: true,
+  });
   let log = "";
   child.stdout.on("data", (chunk) => (log += chunk));
   child.stderr.on("data", (chunk) => (log += chunk));
@@ -570,7 +552,7 @@ export const startWorkerService = async ({ seedSql, vars = {}, host = "api.doede
   const query = (sql, ...values) => {
     const directory = join(state, "v3", "d1", "miniflare-D1DatabaseObject");
     const file = readdirSync(directory).find((name) => name.endsWith(".sqlite") && name !== "metadata.sqlite");
-    const database = new DatabaseSync(join(directory, file), { readOnly: true });
+    const database = new Database(join(directory, file), { readonly: true });
     try {
       return database.prepare(sql).all(...values);
     } finally {
@@ -579,6 +561,13 @@ export const startWorkerService = async ({ seedSql, vars = {}, host = "api.doede
   };
 
   return { base, adminKey, engine, query, stop, log: () => log };
+};
+
+// Never send a fixture credential to an absolute URL outside the test service.
+export const pollLocal = (base, location, options) => {
+  const url = new URL(location);
+  if (url.origin !== base || url.hostname !== "127.0.0.1") throw new Error("Refusing non-local operation URL");
+  return fetch(url, { ...options, redirect: "error" });
 };
 
 /** A request helper in the shape `test/auth-flow.mjs` uses. */

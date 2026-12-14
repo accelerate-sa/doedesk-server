@@ -7,7 +7,7 @@
 // sent, what it answers, and its error messages. This server receives the sealed text on its way
 // to the upstream and on its way back; the proof is that it keeps none of it.
 //
-//   node server/test/nothing-kept.mjs           the server on Bun (DOEDESK_TEST_TARGET=node for Node)
+//   DOEDESK_TEST_TARGET=bun bun server/test/nothing-kept.mjs           the server on Bun
 //
 // Each request carries markers that occur nowhere else: in the texts, in the file, in the engine's
 // answers, in an engine's error message, and in what goes to the worker and comes back. Afterwards every byte of every file in the service's

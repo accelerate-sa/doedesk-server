@@ -22,7 +22,7 @@
 # repository holds.
 #
 # Steps:
-#   1. The release archive is made (`node server/ops/release.mjs archive`: git archive of server/,
+#   1. The release archive is made (`bun server/ops/release.mjs archive`: git archive of server/,
 #      src/, migrations/, docs/ and package.json, reproducible on any machine) and its sha256 taken.
 #   2. The release record {public commit, archive sha256, time, link to the previous record} is made
 #      and signed with cosign (key: DOEDESK_RELEASE_KEY; password: COSIGN_PASSWORD, or asked), which
@@ -160,16 +160,16 @@ fi
 # --- The archive and the record -----------------------------------------------------------------
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-archive_line="$(node "$here/release.mjs" archive --repo "$public" --commit "$commit" --out "$work/release.tar")"
+archive_line="$(bun "$here/release.mjs" archive --repo "$public" --commit "$commit" --out "$work/release.tar")"
 read -r _ archive_sha archive_bytes <<< "$archive_line"
 layer_sha="" ; layer_bytes=""
 if [ -n "$layer" ]; then
-  layer_line="$(node "$here/release.mjs" archive --repo "$root" --commit "$private_revision" --layer "$layer" --out "$work/layer.tar")"
+  layer_line="$(bun "$here/release.mjs" archive --repo "$root" --commit "$private_revision" --layer "$layer" --out "$work/layer.tar")"
   read -r _ layer_sha layer_bytes <<< "$layer_line"
 fi
 log="${DOEDESK_RELEASE_LOG:-$public/releases/log}"
 [ -n "$dry" ] || mkdir -p "$log"
-record_name="$(node "$here/release.mjs" record --commit "$commit" --sha256 "$archive_sha" --bytes "$archive_bytes" --release "$release" \
+record_name="$(bun "$here/release.mjs" record --commit "$commit" --sha256 "$archive_sha" --bytes "$archive_bytes" --release "$release" \
   --log "$log" --out "$work/RELEASE.json" ${DOEDESK_PUBLIC_URL:+--repository "$DOEDESK_PUBLIC_URL"} \
   ${layer:+--layer-name "$layer" --layer-sha256 "$layer_sha" --layer-bytes "$layer_bytes"})"
 echo "deploy: release $release, public commit $short, archive sha256 $archive_sha${layer:+, with the layer $layer (sha256 $layer_sha)}"
@@ -197,7 +197,7 @@ if [ -n "$unsigned" ]; then
 else
   key="${DOEDESK_RELEASE_KEY:-$HOME/.config/doedesk/release-cosign.key}"
   [ -f "$key" ] || { echo "deploy: no signing key at $key (set DOEDESK_RELEASE_KEY). In an emergency: --unsigned." >&2; exit 1; }
-  if ! node "$here/release.mjs" sign --record "$work/RELEASE.json" --key "$key" ${DOEDESK_RELEASE_NO_TLOG:+--no-tlog} >/dev/null; then
+  if ! bun "$here/release.mjs" sign --record "$work/RELEASE.json" --key "$key" ${DOEDESK_RELEASE_NO_TLOG:+--no-tlog} >/dev/null; then
     echo "deploy: signing failed; nothing was sent. In an emergency: --unsigned." >&2
     exit 1
   fi

@@ -3,7 +3,7 @@
 // Release records (docs/releases.md): what the server serves at GET /v1/release, and the tooling
 // that makes, signs and checks a record (server/ops/release.mjs).
 //
-//   node server/test/release.mjs              the server on Bun (DOEDESK_TEST_TARGET=node for Node)
+//   bun server/test/release.mjs              the server on Bun
 //
 // Signing needs cosign; without it those checks are skipped and say so. Nothing here reaches the
 // public transparency log: the key is made for the run and every signature is made with --no-tlog.
@@ -22,7 +22,7 @@ const expect = (label, condition, detail = null) => {
   if (!condition) failures += 1;
   console.log(`${condition ? "ok  " : "FAIL"} ${label}${condition ? "" : ` -> ${JSON.stringify(detail)?.slice(0, 600)}`}`);
 };
-const tool = (args, env = {}) => spawnSync("node", [TOOL, ...args], { cwd: ROOT, encoding: "utf8", env: { ...process.env, ...env } });
+const tool = (args, env = {}) => spawnSync("bun", [TOOL, ...args], { cwd: ROOT, encoding: "utf8", env: { ...process.env, ...env } });
 const folder = mkdtempSync(join(process.env.DOEDESK_TEST_DIR ?? tmpdir(), "doedesk-release-"));
 
 if (TARGET === "worker") {

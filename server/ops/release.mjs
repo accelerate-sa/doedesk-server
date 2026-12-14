@@ -1,34 +1,34 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Accelerate Technology Establishment
 // Release records: what was sent to the production machine, signed, and how anyone checks it.
-// docs/releases.md explains the design; this file is the whole of the tooling. Node 22 or newer,
+// docs/releases.md explains the design; this file is the whole of the tooling. Bun 1.4.5,
 // git, and (to sign or to check a signature) cosign 2.4 or newer. No other dependency.
 //
-//   node server/ops/release.mjs archive --repo <dir> --commit <rev> --out <file.tar> [--layer <folder>]
+//   bun server/ops/release.mjs archive --repo <dir> --commit <rev> --out <file.tar> [--layer <folder>]
 //       Writes the release archive of <rev>: `git archive --format=tar` of RELEASE_PATHS, with the
 //       settings pinned so that any machine makes the same bytes. Prints "<commit> <sha256> <bytes>".
 //       With --layer: the archive of what runs of that one folder instead (its index.ts, src/ and
 //       migrations/), for a layer that runs beside the release and is not part of it
 //       (docs/releases.md, "A layer beside the release").
 //
-//   node server/ops/release.mjs record --commit <sha> --sha256 <hex> --bytes <n> --release <id>
+//   bun server/ops/release.mjs record --commit <sha> --sha256 <hex> --bytes <n> --release <id>
 //       --log <dir> --out <file> [--repository <url>] [--service <name>]
 //       [--layer-name <folder> --layer-sha256 <hex> --layer-bytes <n>]
 //       Writes the release record: the JSON object that is signed, logged and served. The three
 //       layer options add `layer`, which says that code beyond the commit runs, and which.
 //
-//   node server/ops/release.mjs sign --record <file> --key <cosign key> [--no-tlog]
+//   bun server/ops/release.mjs sign --record <file> --key <cosign key> [--no-tlog]
 //       Signs the record with cosign; writes <file without .json>.sigstore.json. The signature goes
 //       to the public transparency log (Rekor) unless --no-tlog, which is for tests only.
 //
-//   node server/ops/release.mjs verify [--url <api origin> | --record <file>] [--repo <dir>]
+//   bun server/ops/release.mjs verify [--url <api origin> | --record <file>] [--repo <dir>]
 //       [--key <cosign.pub>] [--log <dir>] [--no-tlog]
 //       Checks one record: its signature, that the archive it names is the one <repo> makes from
 //       its commit, and that it is in the log with an unbroken chain. Default: the record the
 //       production API serves now, https://api.doedesk.com/v1/release.
 //
-//   node server/ops/release.mjs verify-log [--repo <dir>] [--key <cosign.pub>] [--no-tlog]
+//   bun server/ops/release.mjs verify-log [--repo <dir>] [--key <cosign.pub>] [--no-tlog]
 //       Checks every record in the log the same way, and the chain from the first to the last.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -312,6 +312,6 @@ switch (command) {
     process.exit(all ? 0 : 1);
   }
   default:
-    console.error("usage: node server/ops/release.mjs archive|record|sign|verify|verify-log [options]; see the top of this file");
+    console.error("usage: bun server/ops/release.mjs archive|record|sign|verify|verify-log [options]; see the top of this file");
     process.exit(2);
 }

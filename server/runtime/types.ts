@@ -17,9 +17,8 @@ export interface RunningServer {
   stop(): Promise<void>;
 }
 
-/** What differs between Bun and Node. Everything else in `server/` is the same code on both. */
 export interface Runtime {
-  readonly name: "bun" | "node";
+  readonly name: "bun";
   readonly version: string;
   openDatabase(path: string, options?: OpenOptions): SqliteDriver;
   serve(options: ServeOptions): Promise<RunningServer>;

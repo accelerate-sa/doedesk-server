@@ -6,7 +6,7 @@
 //     no body, and only the first part of the caller's address;
 //   - the size limit, the security headers, and the two paths that are for the machine alone.
 //
-//   node server/test/proxy.mjs          needs Docker (it runs the official Caddy image)
+//   bun server/test/proxy.mjs          needs Docker (it runs the official Caddy image)
 //
 // Without Docker it says so and exits 0, so the other suites are not held up.
 import { spawn, spawnSync } from "node:child_process";
@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { sha256Hex, startServerService, TARGET } from "../../test/local-service.mjs";
+import { sha256Hex, startServerService } from "../../test/local-service.mjs";
 import { buildGeo } from "../geo-build.ts";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -41,7 +41,6 @@ const NOW = new Date().toISOString();
 const TOKEN = "dd_proxy_secret_token_value";
 const ACCOUNT = "00000000-0000-4000-a000-0000acc0un7d";
 const service = await startServerService({
-  runtime: TARGET === "node" ? "node" : "bun",
   seedSql:
     `INSERT INTO users (id, email, created_at, country, signup_method) VALUES ('${ACCOUNT}', 'proxied@seeded.example', '${NOW}', 'SA', 'email');` +
     `INSERT INTO sessions (token_hash, user_id, client, device, created_at, last_used_at) VALUES ('${sha256Hex(TOKEN)}', '${ACCOUNT}', 'desktop', 't', '${NOW}', '${NOW}');`,
@@ -101,7 +100,7 @@ try {
   expect("proxy: the API counts the caller under the address Caddy reported, which is one real address", /^crash:(\d{1,3}\.){3}\d{1,3}:3600$/.test(key) && !key.includes("203.0.113.5") && !key.startsWith("crash:127."), key);
 
   // The machine's own paths, and the size limit.
-  same("proxy: the health report and the test triggers are not reachable through Caddy", [(await curl("/internal/health")).status, (await curl("/cdn-cgi/handler/scheduled")).status], [404, 404]);
+  same("proxy: the health report and the test triggers are not reachable through Caddy", [(await curl("/internal/health")).status, (await curl("/cdn-cgi/local/scheduled")).status], [404, 404]);
   writeFileSync(join(folder, "big.bin"), Buffer.alloc(22 * 1024 * 1024, 0x20));
   writeFileSync(join(folder, "fits.pdf"), Buffer.concat([Buffer.from("%PDF-1.7 pages=2 "), Buffer.alloc(18 * 1024 * 1024, 0x20)]));
   const tooBig = await curl("/v1/ocr", ["--request", "POST", "--header", `authorization: Bearer ${TOKEN}`, "--header", "content-type: application/pdf", "--data-binary", `@${join(folder, "big.bin")}`]);

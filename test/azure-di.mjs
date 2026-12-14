@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { client, sha256Hex, startLocalService } from "./local-service.mjs";
+import { client, pollLocal, sha256Hex, startLocalService } from "./local-service.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -77,18 +77,18 @@ try {
   expect("API key is never forwarded to the local container", service.engine.seen.azure.at(-1)?.headers?.["ocp-apim-subscription-key"] === undefined, service.engine.seen.azure.at(-1)?.headers);
 
   // Account B cannot poll Account A's operation
-  const crossPoll = await fetch(opLoc, { headers: { "ocp-apim-subscription-key": KEY_B } });
+  const crossPoll = await pollLocal(service.base, opLoc, { headers: { "ocp-apim-subscription-key": KEY_B } });
   expect("another account's key gets 404 when polling someone else's operation", crossPoll.status === 404, crossPoll.status);
 
   // First poll: running (not metered)
-  const poll1 = await fetch(opLoc, { headers: { "ocp-apim-subscription-key": KEY_A } });
+  const poll1 = await pollLocal(service.base, opLoc, { headers: { "ocp-apim-subscription-key": KEY_A } });
   const body1 = await poll1.json();
   expect("first poll returns running", poll1.status === 200 && body1.status === "running", [poll1.status, body1]);
   const usageBefore = service.query("SELECT COALESCE(SUM(ocr_pages), 0) AS pages FROM usage_daily WHERE user_id = ?", PERSON_A)[0];
   same("running poll does not meter pages", Number(usageBefore?.pages ?? 0), 0);
 
   // Second poll: succeeded (meters 2 PDF pages)
-  const poll2 = await fetch(opLoc, { headers: { "ocp-apim-subscription-key": KEY_A } });
+  const poll2 = await pollLocal(service.base, opLoc, { headers: { "ocp-apim-subscription-key": KEY_A } });
   const body2 = await poll2.json();
   expect(
     "second poll returns succeeded with full Azure analyzeResult",
@@ -101,7 +101,7 @@ try {
   );
 
   // Third poll: repeated succeeded poll does not double-meter
-  const poll3 = await fetch(opLoc, { headers: { "ocp-apim-subscription-key": KEY_A } });
+  const poll3 = await pollLocal(service.base, opLoc, { headers: { "ocp-apim-subscription-key": KEY_A } });
   expect("repeated succeeded poll still returns 200", poll3.status === 200, poll3.status);
   const usageAfterRaw = service.query(
     "SELECT SUM(ocr_files) AS files, SUM(ocr_pages) AS pages, SUM(ocr_pdf_files) AS pdf_files, SUM(ocr_pdf_pages) AS pdf_pages FROM usage_daily WHERE user_id = ?",
@@ -124,8 +124,8 @@ try {
 
   // Poll base64 operation over local http URL
   const opLocLocal = opLocHttps.replace(/^https:/, "http:");
-  await fetch(opLocLocal, { headers: { "ocp-apim-subscription-key": KEY_A } });
-  const b64Poll2 = await fetch(opLocLocal, { headers: { "ocp-apim-subscription-key": KEY_A } });
+  await pollLocal(service.base, opLocLocal, { headers: { "ocp-apim-subscription-key": KEY_A } });
+  const b64Poll2 = await pollLocal(service.base, opLocLocal, { headers: { "ocp-apim-subscription-key": KEY_A } });
   expect("base64Source PDF polling succeeds", b64Poll2.status === 200 && (await b64Poll2.json()).status === "succeeded", b64Poll2.status);
   const usageAfterB64 = service.query(
     "SELECT SUM(ocr_files) AS files, SUM(ocr_pages) AS pages, SUM(ocr_pdf_files) AS pdf_files, SUM(ocr_pdf_pages) AS pdf_pages FROM usage_daily WHERE user_id = ?",
@@ -140,8 +140,8 @@ try {
     body: PNG_BYTES,
   });
   const opLocPng = submitPng.headers.get("operation-location");
-  await fetch(opLocPng, { headers: { "ocp-apim-subscription-key": KEY_A } });
-  await fetch(opLocPng, { headers: { "ocp-apim-subscription-key": KEY_A } });
+  await pollLocal(service.base, opLocPng, { headers: { "ocp-apim-subscription-key": KEY_A } });
+  await pollLocal(service.base, opLocPng, { headers: { "ocp-apim-subscription-key": KEY_A } });
   const usageAfterPng = service.query(
     "SELECT SUM(ocr_files) AS files, SUM(ocr_pages) AS pages, SUM(ocr_pdf_files) AS pdf_files, SUM(ocr_pdf_pages) AS pdf_pages FROM usage_daily WHERE user_id = ?",
     PERSON_A,

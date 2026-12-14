@@ -57,10 +57,17 @@ if [ "${CHECK_REPLICATION:-1}" = "1" ]; then
   # The copy off the machine: the last run to the bucket must have worked, and not long ago.
   synced="$(systemctl show doedesk-replica-sync.service --property=Result --value 2>/dev/null || true)"
   [ "$synced" = "success" ] || [ -z "$synced" ] || problems+=("the last copy to the replica bucket ended with: $synced")
-  last="$(systemctl show doedesk-replica-sync.service --property=ExecMainExitTimestampMonotonic --value 2>/dev/null || echo 0)"
-  now="$(awk '{print int($1 * 1000000)}' /proc/uptime 2>/dev/null || echo 0)"
-  if [ "${last:-0}" -gt 0 ] && [ "$now" -gt 0 ] && [ $(( (now - last) / 1000000 )) -gt 600 ]; then problems+=("nothing has been copied to the replica bucket for $(( (now - last) / 60000000 )) minutes"); fi
-  if [ "${last:-0}" = "0" ]; then uptime_s="$(field uptimeSeconds)"; [ "${uptime_s:-0}" -lt 600 ] || problems+=("the copy to the replica bucket has not run since the machine started"); fi
+  # ExecMainExitTimestamp is cleared during the next sync. The oneshot's last return
+  # to inactive survives that overlap. ProcSubset=pid hides /proc/uptime from this unit.
+  last="$(systemctl show doedesk-replica-sync.service --property=InactiveEnterTimestampMonotonic --value 2>/dev/null || true)"
+  now="$(python3 -c 'import time; print(time.monotonic_ns() // 1000)')"
+  if ! [[ "$last" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]]; then
+    problems+=("cannot check the age of the last replica sync")
+  elif [ "$last" -eq 0 ]; then
+    [ "$now" -lt 600000000 ] || problems+=("the copy to the replica bucket has not run since the machine started")
+  elif [ $((now - last)) -gt 600000000 ]; then
+    problems+=("nothing has been copied to the replica bucket for $(( (now - last) / 60000000 )) minutes")
+  fi
 fi
 if [ "${CHECK_SNAPSHOT:-1}" = "1" ]; then
   result="$(systemctl show doedesk-snapshot.service --property=Result --value 2>/dev/null || true)"

@@ -3,7 +3,7 @@
 /**
  * Starts the service on this machine.
  *
- *   bun server/main.ts        (or: node server/main.ts)
+ *   bun server/main.ts
  *
  * Reads its settings from the environment (config.ts, docs/variables.md), opens the database,
  * refuses to start on a database that still needs a migration, and answers on DOEDESK_HOST:PORT.

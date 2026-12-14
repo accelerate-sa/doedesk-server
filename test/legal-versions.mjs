@@ -7,8 +7,8 @@
 //     `legal/consent-spec.md` section 11.2;
 //   - each keeping time in src/periods.ts is the figure the English Privacy Policy states.
 //
-//   node test/legal-versions.mjs            check
-//   node test/legal-versions.mjs --print    also print each document's version and sha256, to paste
+//   bun test/legal-versions.mjs            check
+//   bun test/legal-versions.mjs --print    also print each document's version and sha256, to paste
 //                                           into src/legal.ts when a version is published
 //
 // The documents are read from `legal/` beside `src/`, or from the folder in DOEDESK_LEGAL_DIR.

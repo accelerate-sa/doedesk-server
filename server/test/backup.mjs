@@ -8,7 +8,7 @@
 //   - the nightly snapshot is encrypted, cannot be read without the private key, restores to
 //     exactly the database it was taken from, and is uploaded in a way that cannot overwrite.
 //
-//   LITESTREAM_BIN=/path/to/litestream node server/test/backup.mjs
+//   LITESTREAM_BIN=/path/to/litestream bun server/test/backup.mjs
 //
 // Needs litestream 0.5 and age. Without them it says so and exits 0.
 import { spawn, spawnSync } from "node:child_process";
@@ -17,10 +17,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { Database } from "bun:sqlite";
 import { fileURLToPath } from "node:url";
 
-import { sha256Hex, startServerService, TARGET } from "../../test/local-service.mjs";
+import { sha256Hex, startServerService } from "../../test/local-service.mjs";
 import { compare, fingerprint, openSource } from "../migration/lib.mjs";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -37,8 +37,7 @@ const expect = (label, condition, detail = null) => {
 };
 const same = (label, actual, expected) => expect(label, JSON.stringify(actual) === JSON.stringify(expected), { actual, expected });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const runtime = TARGET === "node" ? "node" : "bun";
-const runtimeBin = spawnSync("which", [runtime], { encoding: "utf8" }).stdout.trim();
+const runtimeBin = process.execPath;
 
 const NOW = new Date().toISOString();
 const MARK = "backup-marker@seeded.example";
@@ -57,7 +56,7 @@ const write = async (base, prefix, count) => {
   return answers.filter((status) => status === 200).length;
 };
 const events = (file, prefix) => {
-  const database = new DatabaseSync(file, { readOnly: true });
+  const database = new Database(file, { readonly: true });
   try {
     return database.prepare("SELECT COUNT(*) AS n FROM events WHERE uuid LIKE ?").get(`${prefix}-%`).n;
   } finally {
@@ -75,7 +74,7 @@ const sameDatabase = (a, b) => {
   }
 };
 
-let service = await startServerService({ runtime, seedSql: seed });
+let service = await startServerService({ seedSql: seed });
 const { folder, databaseFile } = service;
 const bucket = join(folder, "bucket");
 const out = join(folder, "restored");
@@ -120,7 +119,7 @@ try {
   await sleep(3500);
   const afterKill = script("restore.sh", ["replica", join(out, "after-kill.sqlite")]);
   same("replica: after the service is killed outright, the copy holds every write the service had acknowledged", [killed.signal, afterKill.status, afterKill.status === 0 ? events(join(out, "after-kill.sqlite"), "third") : null], ["SIGKILL", 0, third]);
-  service = await startServerService({ runtime, folder, engine: service.engine });
+  service = await startServerService({ folder, engine: service.engine });
   await write(service.base, "fourth", 10);
   await sleep(3500);
   const resumed = script("restore.sh", ["replica", join(out, "resumed.sqlite")]);

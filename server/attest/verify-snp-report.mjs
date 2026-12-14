@@ -1,11 +1,11 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Accelerate Technology Establishment
 // Checks an AMD SEV-SNP attestation report the way the DoeDesk Mac app would, with nothing but
-// Node's own crypto. Written for the confidential-VM spike; it is the reference for the app's
+// Bun's built-in crypto. Written for the confidential-VM spike; it is the reference for the app's
 // check, not a library.
 //
-//   node server/attest/verify-snp-report.mjs --report r.bin --vcek vcek.pem --ask ask.pem --ark ark.pem \
+//   bun server/attest/verify-snp-report.mjs --report r.bin --vcek vcek.pem --ask ask.pem --ark ark.pem \
 //        [--expect-report-data <128 hex>] [--measurements allow.txt] [--min-tcb bl=12,tee=0,snp=29,ucode=88]
 //
 // It prints every field it read and every check it made, and exits non-zero on the first failure.

@@ -3,10 +3,10 @@
 // Screenshots of the usage views of the owner's dashboard, with sample data, in light and dark at a
 // phone and a desktop width.
 //
-//   node test/usage-shots.mjs [output folder]
+//   bun test/usage-shots.mjs [output folder]
 //
 // Starts its own local service (see local-service.mjs). To reuse one that is already running:
-//   DOEDESK_BASE=http://127.0.0.1:PORT DOEDESK_ADMIN_KEY=… node test/usage-shots.mjs
+//   DOEDESK_BASE=http://127.0.0.1:PORT DOEDESK_ADMIN_KEY=… bun test/usage-shots.mjs
 // Playwright is borrowed from the app checkout; set DOEDESK_APP_WEB if that lives elsewhere.
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";

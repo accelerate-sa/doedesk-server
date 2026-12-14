@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Accelerate Technology Establishment
-// The database operations the service makes, written once and run against three databases by
-// d1-parity.mjs: a real local D1, and the server's wrapper on Bun and on Node. Each step's answer
-// is reduced to plain data so the three can be compared.
+// The database operations the service makes, written once and run against two databases by
+// d1-parity.mjs: a real local D1, and the server's wrapper on Bun. Each step's answer
+// is reduced to plain data so the two can be compared.
 //
 // Every statement here is one the code in `src/` uses, or the same shape with fewer columns.
 

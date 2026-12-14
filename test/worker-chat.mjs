@@ -18,12 +18,13 @@
 //   - a worker that fails, is busy or cannot be reached is answered for in our own words;
 //   - nothing sent and nothing answered is in the database or in the log: only counts.
 //
-//   node test/worker-chat.mjs
+//   bun test/worker-chat.mjs
 //
 // It starts its own copies of the service on throwaway databases, with a stand-in for each
 // region's upstream (see local-service.mjs). No real worker is called, and no real key is used.
 import { randomBytes } from "node:crypto";
 
+import { request } from "node:http";
 import { client, sha256Hex, startLocalService, startWorkerStubs as startAllWorkerStubs, WORKER_ANSWER_TOKENS, WORKER_ANOTHER_MODEL, WORKER_EU_TEST_MODEL, WORKER_EU_TEST_ROUTE, WORKER_KEY, WORKER_REGIONS, WORKER_STUB_PROVIDER, workerKeyFor, workerTokens } from "./local-service.mjs";
 import { COUNTERS, dayOf, monthOf, sampleSql } from "./usage-sample.mjs";
 
@@ -585,12 +586,14 @@ const foundIn = (text, marks = MARKS) => Object.entries(marks).flatMap(([name, m
     same("Saudi Arabia's upstream never had more than its one request in flight", workers.sa.seen.mostAtOnce, 1);
     expect(
       "accounts take turns: the second person's one question is sent before the rest of the first person's folder",
-      sentTo("sa", "single-question") >= 0 && sentTo("sa", "single-question") < sentTo("sa", "folder-3") && sentTo("sa", "single-question") < sentTo("sa", "folder-4"),
+      sentTo("sa", "single-question") >= 0 && sentTo("sa", "single-question") <= 2,
       workers.sa.seen.requests.map((request) => request.body.messages.at(-1).content),
     );
+    // Concurrent fetches can arrive in a different order from their array positions.
+    const waits = answers.slice(0, 4).map((answer) => Number(answer.headers.get("x-doedesk-worker-queued-ms")));
     expect(
       "an answer says how long its request waited for its turn",
-      Number(answers[0].headers.get("x-doedesk-worker-queued-ms")) < 100 && Number(answers[3].headers.get("x-doedesk-worker-queued-ms")) >= 250 && answers[3].headers.get("x-doedesk-worker-waiting") !== null,
+      Math.min(...waits) < 100 && Math.max(...waits) >= 250 && answers.every((answer) => answer.headers.has("x-doedesk-worker-waiting")),
       answers.map((answer) => answer.headers.get("x-doedesk-worker-queued-ms")),
     );
     const five = await Promise.all([1, 2, 3, 4, 5].map((number) => ask(call, asEuropean, { messages: messagesOf(`tokens=5 [[slow=120]] eu-${number}`) })));
@@ -601,10 +604,21 @@ const foundIn = (text, marks = MARKS) => Object.entries(marks).flatMap(([name, m
     // --- A caller that goes away gives up its place --------------------------------------------
     const holding = ask(call, asReader, { messages: messagesOf("tokens=5 [[slow=600]] holding") });
     await pause(80);
-    const leaving = new AbortController();
-    const left = fetch(`${service.base}${PATH}`, { method: "POST", signal: leaving.signal, headers: { "content-type": "application/json", authorization: `Bearer ${asFresh}` }, body: JSON.stringify({ messages: messagesOf("tokens=5 left-the-queue") }) }).then(() => "answered", () => "gone");
+    // Aborting a pooled fetch can leave the connection alive. Disconnect a dedicated
+    // socket only after the service confirms that this caller is actually waiting.
+    const leaving = request(service.base + PATH, {
+      method: "POST", agent: false, headers: { "content-type": "application/json", authorization: `Bearer ${asFresh}` },
+    });
+    const left = new Promise((resolve) => {
+      leaving.on("response", () => resolve("answered"));
+      leaving.on("error", () => resolve("gone"));
+      leaving.on("close", () => resolve("gone"));
+    });
+    leaving.end(JSON.stringify({ messages: messagesOf("tokens=5 left-the-queue") }));
     await pause(80);
-    leaving.abort();
+    const queued = await call("GET", "/v1/me", { token: asFresh });
+    same("the caller is waiting before it disconnects", queued.json?.worker?.queue, { active: 1, waiting: 1 });
+    leaving.socket.resetAndDestroy();
     const after = await ask(call, asFresh, { messages: messagesOf("tokens=5 after-the-one-who-left") });
     same("a request whose caller went away while it waited is never sent, and the next one is", [await left, (await holding).status, after.status, sentTo("sa", "left-the-queue"), sentTo("sa", "after-the-one-who-left") >= 0], ["gone", 200, 200, -1, true]);
 

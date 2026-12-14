@@ -51,17 +51,17 @@ says which release runs.
 
 ## Checking
 
-You need git, Node 22 or newer, and [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+You need git, Bun 1.4.5, and [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 2.4 or newer.
 
 ```sh
 git clone https://github.com/accelerate-sa/doedesk-server && cd doedesk-server
 
 # The release the production API runs now:
-node server/ops/release.mjs verify
+bun server/ops/release.mjs verify
 
 # Every release ever sent, and the chain between them:
-node server/ops/release.mjs verify-log
+bun server/ops/release.mjs verify-log
 ```
 
 `verify` fetches the record and its signature from `https://api.doedesk.com/v1/release` and checks:
@@ -81,10 +81,10 @@ By hand, without the script:
 curl -s https://api.doedesk.com/v1/release -o record.json
 curl -s https://api.doedesk.com/v1/release/signature -o record.sigstore.json
 cosign verify-blob --key releases/cosign.pub --bundle record.sigstore.json record.json
-commit=$(node -p 'require("./record.json").commit')
+commit=$(bun -p 'require("./record.json").commit')
 git -c tar.umask=0002 -c core.autocrlf=false -c core.eol=lf -c core.attributesFile=/dev/null \
   archive --format=tar "$commit" -- server src migrations docs package.json | shasum -a 256
-node -p 'require("./record.json").archive.sha256'      # the same
+bun -p 'require("./record.json").archive.sha256'      # the same
 ```
 
 Then read the code at that commit. Where text and files are handled, and what is stored, is in the
@@ -183,7 +183,7 @@ as usual, without a signature, and `verify` reports `FAIL the record is signed`.
 possible:
 
 ```sh
-node server/ops/release.mjs sign --record releases/log/<the record>.json --key ~/.config/doedesk/release-cosign.key
+bun server/ops/release.mjs sign --record releases/log/<the record>.json --key ~/.config/doedesk/release-cosign.key
 git add releases/log && git commit -m "Signature for release record <n>, signed after an emergency deploy" && git push
 ssh HOST "sudo tee /opt/doedesk/api/current/RELEASE.sigstore.json >/dev/null" < releases/log/<the record>.sigstore.json
 ```

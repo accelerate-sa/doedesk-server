@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Accelerate Technology Establishment
 // Copies the D1 database into a new SQLite file and proves the copy is exact.
 //
-//   node server/migration/copy-from-d1.mjs --out <private folder> [--from d1:remote] [--name doedesk.sqlite]
+//   bun server/migration/copy-from-d1.mjs --out <private folder> [--from d1:remote] [--name doedesk.sqlite]
 //
 // Three steps, each timed:
 //   1. export   wrangler writes the whole database as SQL to <folder>/d1-export.sql (read-only on D1)

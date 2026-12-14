@@ -55,16 +55,18 @@ Every deploy to production is signed and logged in [`releases/log/`](releases/lo
 running release is served at `https://api.doedesk.com/v1/release`. To check it:
 
 ```sh
-pnpm install
-node server/ops/release.mjs verify
+bun install --frozen-lockfile
+bun server/ops/release.mjs verify
 ```
 
 [`docs/releases.md`](docs/releases.md) explains what this proves and what it does not.
 
 ## Tests
 
+Use Bun 1.4.5 for development and testing.
+
 ```sh
-pnpm install && pnpm run typecheck && node server/test/run-all.mjs
+bun install --frozen-lockfile && bun run typecheck && bun server/test/run-all.mjs
 ```
 
 ## Contact

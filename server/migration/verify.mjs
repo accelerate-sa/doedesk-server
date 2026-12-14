@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Accelerate Technology Establishment
 // Compares two databases: schema, and every table's row count and checksum.
 //
-//   node server/migration/verify.mjs --a d1:remote --b sqlite:/private/folder/doedesk.sqlite
-//   node server/migration/verify.mjs --a sqlite:before.sqlite --b sqlite:restored.sqlite
+//   bun server/migration/verify.mjs --a d1:remote --b sqlite:/private/folder/doedesk.sqlite
+//   bun server/migration/verify.mjs --a sqlite:before.sqlite --b sqlite:restored.sqlite
 //
 // A source is d1:remote, d1:local:<folder> or sqlite:<file>. Exit 0 when they are the same, 1 when
 // they differ. Prints table names, counts and checksums; never a row. `--json` prints the same as JSON.
