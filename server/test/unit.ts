@@ -22,7 +22,8 @@ import { WorkerQueue } from "../../src/worker-queue.ts";
 import { ACCOUNT_REGIONS, isOpenWeightWorkerModel, recordCheckDue, servedWhereRequired, workerSettingProblems, workerUpstream } from "../../src/worker-regions.ts";
 import { resolveCaller } from "../client-address.ts";
 import { ConfigError, readConfig } from "../config.ts";
-import { countPlaceholders } from "../d1.ts";
+import { countPlaceholders, createDatabase } from "../d1.ts";
+import { applyRetention, retentionReport } from "../../src/retention.ts";
 import { buildGeo } from "../geo-build.ts";
 import { openGeo, readGeoFile } from "../geo.ts";
 import { formatIp, inRange, parseIp } from "../ip.ts";
@@ -227,6 +228,40 @@ try {
     const rows = database.query("SELECT country, signup_method, region, region_updated_at FROM users", []) as Array<{ country: string | null; signup_method: "email" | "phone"; region: string; region_updated_at: string | null }>;
     const wrong = rows.filter((row) => row.region !== defaultAccountRegion(row.signup_method, row.country) || row.region_updated_at !== null);
     expect("region: accounts from before regions are given the region a new account would get from the same facts, and none counts as changed", rows.length > 80 && wrong.length === 0, { rows: rows.length, wrong: wrong.slice(0, 5) });
+    database.close();
+  }
+  {
+    const database = (await loadRuntime()).openDatabase(join(folder, "analytics-retention.sqlite"));
+    const migrations = join(dirname(dirname(HERE)), "migrations");
+    for (const name of readdirSync(migrations).filter((file) => file.endsWith(".sql")).sort()) {
+      database.exec(readFileSync(join(migrations, name), "utf8"));
+    }
+    const env = { DB: createDatabase(database) } as Env;
+    const before = "2026-12-14T16:44:07.999Z";
+    const at = "2026-12-14T16:44:08.000Z";
+    for (const [id, received] of [["previous", before], ["current", at]] as const) {
+      for (const event of ["client.turn.requested", "provider.turn.completed"]) {
+        database.query("INSERT INTO events(uuid,event,distinct_id,install_id,at,day,received_at,properties) VALUES (?,?,?,?,?,?,?,?)",
+          [id+event, event, id, id, before, "2026-12-14", received, "{}"]);
+      }
+      database.query("INSERT INTO usage_data_choices(install_id,state,chosen_at,received_at) VALUES (?,?,?,?)",
+        [id, "on_consented", before, received]);
+    }
+    const counts = () => ["events","usage_data_choices"].map(table => database.query("SELECT * FROM " + table, []).length);
+    const afterTwoWeeks = new Date("2026-12-29T00:00:00Z");
+    const preview = await retentionReport(env,afterTwoWeeks);
+    same("retention: only the new detailed turn is due; preview is read-only",
+      [preview.rules.find(r=>r.id==="usage_data")?.rows,counts()], [1,[4,2]]);
+    await applyRetention(env,afterTwoWeeks);
+    same("retention: a backdated client timestamp never selects the old schedule",counts(),[3,2]);
+    await applyRetention(env,new Date("2027-01-15T00:00:00Z"));
+    same("retention: only pre-cutover analytics remain at day 32",
+      [counts(),database.query("SELECT * FROM events WHERE install_id='current'",[]).length,
+        database.query("SELECT * FROM usage_data_choices WHERE install_id='current'",[]).length],[[2,1],0,0]);
+    await applyRetention(env,new Date(Date.parse(before)+399*86400000));
+    same("retention: earlier analytics remain through day 399",counts(),[2,1]);
+    await applyRetention(env,new Date(Date.parse(before)+401*86400000));
+    same("retention: earlier analytics still expire after 400 days",counts(),[0,0]);
     database.close();
   }
   same(

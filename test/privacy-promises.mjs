@@ -199,7 +199,7 @@ const seedA = [
     event("new-app", { distinct_id: "11111111-2222-4333-8444-555555555555", install_id: "11111111-2222-4333-8444-555555555555" }),
   ]),
   insert("usage_data_choices", [
-    { install_id: "past", state: "on_consented", chosen_at: daysAgo(30).toISOString(), received_at: near(daysAgo(30), -HOUR) },
+    { install_id: "past", state: "on_consented", chosen_at: daysAgo(401).toISOString(), received_at: near(daysAgo(400), -HOUR) },
     { install_id: "kept", state: "on_consented", chosen_at: daysAgo(29).toISOString(), received_at: near(daysAgo(30), +HOUR) },
   ]),
   insert("crash_reports", [
@@ -695,7 +695,7 @@ const mustNotBeLogged = new Set();
     same("retention: mail goes twelve months after it was closed, or after it closed itself; not before", ids("contact_mail").filter((v) => /closed/.test(v)).sort(), ["mail-closed-kept", "mail-never-closed-kept"]);
     same("retention: proof for accounts deleted five years ago goes; newer proof stays", ids("acceptances").filter((v) => v.startsWith("acceptance-")), ["acceptance-kept"]);
     same("retention: the log of requests is kept five years", ids("rights_requests").filter((v) => v.startsWith("request-")), ["request-kept"]);
-    same("retention: error reports are kept 14 days, usage events and records of the choice 30", [ids("crash_reports").filter((v) => v.startsWith("crash-")), ids("events", "uuid").filter((v) => v.startsWith("sent-night-")), ids("usage_data_choices", "install_id").filter((v) => v === "past" || v === "kept")], [["crash-kept"], ["sent-night-kept"], ["kept"]]);
+    same("retention: error reports expire after 14 days, incoming analytics after 30; old choices remain bounded", [ids("crash_reports").filter((v) => v.startsWith("crash-")), ids("events", "uuid").filter((v) => v.startsWith("sent-night-")), ids("usage_data_choices", "install_id").filter((v) => v === "past" || v === "kept")], [["crash-kept"], ["sent-night-kept"], ["kept"]]);
     same("retention: no IDs in the daily milestone, small groups omitted, diagnostic expires early", [service.query("SELECT * FROM product_totals").map(r=>({...r})),count("events WHERE uuid='sent-expired'"),count("events WHERE uuid='sent-current'")],[[{day:dayOf(daysAgo(31)),milestone:"Requested",installations:5}],0,1]);
     same("retention: an ended confirmation goes, a test message goes after a day, old counters go and the SMS count stays", [ids("deletion_receipts", "token_hash").filter((v) => v.startsWith("receipt-")), service.query("SELECT raw FROM test_inbox WHERE address = 'e2e-abcdefgh@doedesk.com'").map((row) => row.raw), count("rate_limits WHERE key = 'mail:ip:203.0.113.9:3600'"), count("rate_limits WHERE key = 'sms:all:86400' AND count = 7")], [["receipt-kept"], ["new"], 1, 1]);
     same("retention: the bystander's account, sign-in, usage and acceptance are untouched", [count("sessions WHERE user_id = ?", id("bystander")), count("usage_daily WHERE user_id = ?", id("bystander")), count("usage WHERE user_id = ?", id("bystander")), count("acceptances WHERE user_id = ? AND account_closed_at IS NULL", id("bystander"))], [1, 1, 1, 1]);

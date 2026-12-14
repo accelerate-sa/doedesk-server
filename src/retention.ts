@@ -30,6 +30,8 @@ import {
   SIGN_IN_ATTEMPT_DAYS_AFTER_EXPIRY,
   TEST_MAIL_DAYS,
   AGGREGATE_DAYS,
+  USAGE_DATA_CUTOVER,
+  PREVIOUS_USAGE_DATA_DAYS,
   USAGE_DATA_DAYS,
 } from "./periods.ts";
 import { accountDeletionStatements } from "./rights.ts";
@@ -62,6 +64,15 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
   const totalsBefore = utcDay(daysBefore(AGGREGATE_DAYS - 1, now));
   const choicesBefore = iso(daysBefore(USAGE_DATA_DAYS, now));
   const errorReportsBefore = utcDay(daysBefore(ERROR_REPORT_DAYS - 1, now));
+  const previousBefore = iso(daysBefore(PREVIOUS_USAGE_DATA_DAYS, now));
+  const previousLabel = `received before ${USAGE_DATA_CUTOVER}: ${PREVIOUS_USAGE_DATA_DAYS} days`;
+  const expiredEvents = `(received_at < ? AND (day < ? OR received_at < ?))
+    OR (received_at >= ? AND (day < ? OR (event='provider.turn.completed' AND day < ?)))`;
+  const eventBindings = [USAGE_DATA_CUTOVER, previousBefore.slice(0, 10), previousBefore,
+    USAGE_DATA_CUTOVER, usageDataBefore, errorReportsBefore];
+  const expiredChoices = "received_at < ? OR (received_at >= ? AND received_at < ?)";
+  const choiceBindings = [previousBefore, USAGE_DATA_CUTOVER, choicesBefore];
+
   const sessionsBefore = iso(monthsBefore(SESSION_IDLE_MONTHS, now));
   const accountsBefore = iso(monthsBefore(ACCOUNT_UNUSED_MONTHS, now));
   const mailClosedBefore = iso(monthsBefore(CONTACT_MAIL_MONTHS_AFTER_CLOSED, now));
@@ -182,8 +193,8 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
     {
       id: "usage_data",
       what: "App usage events",
-      kept: `${USAGE_DATA_DAYS} days; detailed turns ${ERROR_REPORT_DAYS} days`,
-      count: db.prepare("SELECT COUNT(*) AS n FROM events WHERE day < ? OR (event='provider.turn.completed' AND day < ?)").bind(usageDataBefore,errorReportsBefore),
+      kept: `${USAGE_DATA_DAYS} days; detailed turns ${ERROR_REPORT_DAYS} days; ${previousLabel}`,
+      count: db.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${expiredEvents}`).bind(...eventBindings),
       apply: batch([
         db.prepare(`INSERT OR IGNORE INTO product_totals(day,milestone,installations)
           SELECT day,milestone,count(DISTINCT install_id) FROM (
@@ -195,15 +206,15 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
                 AND json_extract(properties,'$.privacyMode') IN ('masked','redacted') THEN 'Protected'
             END AS milestone FROM events WHERE day>=? AND day<? AND length(install_id)=36
           ) WHERE milestone IS NOT NULL GROUP BY day,milestone HAVING count(DISTINCT install_id)>=5`).bind(totalsBefore,usageDataBefore),
-        db.prepare("DELETE FROM events WHERE day < ? OR (event='provider.turn.completed' AND day < ?)").bind(usageDataBefore,errorReportsBefore),
+        db.prepare(`DELETE FROM events WHERE ${expiredEvents}`).bind(...eventBindings),
       ]),
     },
     {
       id: "usage_data_choices",
       what: "Records of the usage-data choice",
-      kept: `${USAGE_DATA_DAYS} days`,
-      count: db.prepare("SELECT COUNT(*) AS n FROM usage_data_choices WHERE received_at < ?").bind(choicesBefore),
-      apply: batch([db.prepare("DELETE FROM usage_data_choices WHERE received_at < ?").bind(choicesBefore)]),
+      kept: `${USAGE_DATA_DAYS} days; ${previousLabel}`,
+      count: db.prepare(`SELECT COUNT(*) AS n FROM usage_data_choices WHERE ${expiredChoices}`).bind(...choiceBindings),
+      apply: batch([db.prepare(`DELETE FROM usage_data_choices WHERE ${expiredChoices}`).bind(...choiceBindings)]),
     },
     {
       id: "error_reports",
