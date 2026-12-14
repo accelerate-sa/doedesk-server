@@ -49,6 +49,7 @@ export interface Env extends WorkerRegionEnv {
   /** "1" also refuses new accounts from the EU, the EEA and the United Kingdom. See regions.ts. */
   readonly SIGNUP_BLOCK_EU_UK?: string;
   /** "1" stops usage events being accepted unless their identifier is a random UUID. See ingest.ts. */
+  readonly TEST_INSTALLATION_HASHES?: string;
   readonly USAGE_DATA_RANDOM_IDENTIFIERS_ONLY?: string;
   /**
    * Base address of the detection and reading engine (`POST /v1/detect`, `POST /v1/ocr`): on the

@@ -28,6 +28,7 @@ export async function growthPage(env: Env) {
     since = dayOf(29);
   const days = Array.from({ length: 30 }, (_, i) => dayOf(29 - i));
   const [
+    baseline,
     installs,
     signals,
     history,
@@ -40,6 +41,7 @@ export async function growthPage(env: Env) {
     countries,
     cost,
   ] = await Promise.all([
+    db.prepare("SELECT starts_at FROM analytics_start").first<{ starts_at: string }>(),
     db
       .prepare(`WITH installs AS (
       SELECT install_id,
@@ -48,7 +50,7 @@ export async function growthPage(env: Env) {
         min(CASE WHEN event='provider.request.completed' AND json_extract(properties,'$.terminalStatus')='completed'
           AND json_extract(properties,'$.requestKind')='user' AND json_extract(properties,'$.privacyMode') IN ('masked','redacted')
           THEN day END) AS first_protected
-      FROM events WHERE day BETWEEN ? AND ? AND length(install_id)=36 AND event<>'provider.turn.completed'
+      FROM analytics_events WHERE day BETWEEN ? AND ? AND event<>'provider.turn.completed'
       GROUP BY install_id
     ) SELECT count(*) AS reporting, sum(connected) AS connected, sum(days>0) AS requested,
         sum(days>1) AS repeatCount, count(first_protected) AS protected FROM installs`)
@@ -63,7 +65,7 @@ export async function growthPage(env: Env) {
     rows<Count & { metric: string }>(
       db
         .prepare(`WITH activity AS (
-      SELECT install_id, event, properties FROM events WHERE day BETWEEN ? AND ? AND length(install_id)=36
+      SELECT install_id, event, properties FROM analytics_events WHERE day BETWEEN ? AND ?
     ), signals AS (
       SELECT install_id, 'Privacy modes' AS metric, json_extract(properties,'$.privacyMode') AS label
         FROM activity WHERE event='provider.request.completed' AND json_extract(properties,'$.requestKind')='user'
@@ -87,19 +89,19 @@ export async function growthPage(env: Env) {
 
     db
       .prepare(`SELECT COUNT(*) AS mau, coalesce(sum(last >= ?),0) AS wau, coalesce(sum(last = ?),0) AS dau
-      FROM (SELECT user_id, max(day) AS last FROM usage_daily WHERE day >= ? AND ${successful} GROUP BY user_id)`)
+      FROM (SELECT user_id, max(day) AS last FROM analytics_usage_daily WHERE day >= ? AND ${successful} GROUP BY user_id)`)
       .bind(dayOf(6), today, since)
       .first<{ dau: number; wau: number; mau: number }>(),
     rows<{ day: string; n: number }>(
       db
-        .prepare(`SELECT day,count(DISTINCT user_id) AS n FROM usage_daily
+        .prepare(`SELECT day,count(DISTINCT user_id) AS n FROM analytics_usage_daily
       WHERE day>=? AND ${successful} GROUP BY day`)
         .bind(since),
     ),
     rows<{ day: string; n: number }>(
       db
         .prepare(
-          "SELECT substr(created_at,1,10) AS day,count(*) AS n FROM users WHERE created_at>=? GROUP BY day",
+          "SELECT substr(created_at,1,10) AS day,count(*) AS n FROM analytics_users WHERE created_at>=? GROUP BY day",
         )
         .bind(since),
     ),
@@ -107,7 +109,7 @@ export async function growthPage(env: Env) {
     rows<Cohort>(
       db
         .prepare(`WITH people AS (
-      SELECT id, date(created_at) AS joined FROM users WHERE created_at >= ?
+      SELECT id, date(created_at) AS joined FROM analytics_users WHERE created_at >= ?
     ), activity AS (
       SELECT p.id,p.joined, max(CASE WHEN u.day < date(p.joined,'+7 days') THEN 1 ELSE 0 END) AS activated,
         max(CASE WHEN u.day = date(p.joined,'+7 days') THEN 1 ELSE 0 END) AS d7,
@@ -128,14 +130,14 @@ export async function growthPage(env: Env) {
     rows<Count>(
       db
         .prepare(
-          "SELECT discovery AS label, count(*) AS count FROM users WHERE discovery IS NOT NULL AND created_at>=? GROUP BY discovery ORDER BY count DESC",
+          "SELECT discovery AS label, count(*) AS count FROM analytics_users WHERE discovery IS NOT NULL AND created_at>=? GROUP BY discovery ORDER BY count DESC",
         )
         .bind(since),
     ),
     rows<Count>(
       db
         .prepare(
-          "SELECT country AS label, count(*) AS count FROM users WHERE country IS NOT NULL AND created_at>=? GROUP BY country ORDER BY count DESC",
+          "SELECT country AS label, count(*) AS count FROM analytics_users WHERE country IS NOT NULL AND created_at>=? GROUP BY country ORDER BY count DESC",
         )
         .bind(since),
     ),
@@ -172,7 +174,7 @@ export async function growthPage(env: Env) {
     '<main class="grid">' +
       `
     <section class="card full"><h2>Growth · last 30 days · UTC</h2>
-    Active = an account with text checked, a page read or a completed worker request. Not sign-ins, people online or installations.
+    Account metrics exclude tests. Infrastructure costs include them. Active = an account with text checked, a page read or a completed worker request. Not sign-ins, people online or installations.
     Site numbers are requests, not unique visits or completed installs. No visitor is matched to an account.
     Groups under five are hidden. Shares use visible groups only.</section>
     <div class="kpis">
@@ -185,7 +187,7 @@ export async function growthPage(env: Env) {
     ${dailyChart("New accounts", days, new Map(signups.map((r) => [r.day, r.n])))}
     ${dailyChart("Daily active accounts", days, new Map(daily.map((r) => [r.day, r.n])), active?.mau ?? 0)}
     <section class="card full"><h2>Product use · last 30 days</h2>
-    Reporting installations, not accounts. Only current-format IDs, never matched to signups. Turning reporting off resets the ID.
+    Reporting installations, not accounts. Only current-format IDs, never matched to signups. ${baseline ? `App history starts ${escapeHtml(baseline.starts_at.slice(0, 16).replace("T"," "))} UTC.` : ""} Turning reporting off resets the ID.
     A protected conversation means at least one completed user request in a masked or redacted chat in this window, not necessarily the first ever.
     A return requires sending messages on two different days. Groups overlap; fewer than five installations are hidden.
     <div class="scroll"><table><tbody>${[

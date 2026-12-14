@@ -574,7 +574,7 @@ const distributionPage = async (env: Env, url: URL): Promise<string> => {
         `SELECT users.field AS field, COALESCE(m.characters, 0) AS characters, COALESCE(m.units, 0) AS units,
                 COALESCE(m.pages, 0) AS pages, COALESCE(m.tokens, 0) AS tokens, COALESCE(m.out_tokens, 0) AS outputTokens,
                 COALESCE(m.requests, 0) AS requests
-         FROM users LEFT JOIN (
+         FROM analytics_users AS users LEFT JOIN (
            SELECT user_id, SUM(detect_characters) AS characters, SUM(detect_records) AS units,
                   SUM(ocr_pages) AS pages, SUM(worker_input_tokens) AS tokens, SUM(worker_output_tokens) AS out_tokens,
                   SUM(detect_requests + ocr_files + worker_requests) AS requests
@@ -636,6 +636,7 @@ const distributionPage = async (env: Env, url: URL): Promise<string> => {
     "distribution",
     `<nav class="periods" aria-label="Month">${[thisMonth, lastMonth].map((value) => `<a href="/admin/distribution?month=${value}"${value === month ? ' aria-current="true"' : ""}>${shortMonth(value)}</a>`).join("")}</nav>`,
     `<main class="grid compact">
+<section class="card full">All figures on this page exclude test accounts.</section>
 <div class="kpis">
 ${tile("Active accounts", number(active.length), `of ${number(everyone.length)}`)}
 ${

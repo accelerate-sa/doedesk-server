@@ -68,7 +68,12 @@ const rawMail = (to, subject) =>
   const key = "test".repeat(10);
   const headers={authorization:"Bearer "+key};
   const seedSql=Array.from({length:6},(_,i)=>userSql("growth"+i,new Date(NOW-32*DAY))).join("\n");
-  const service=await startLocalService({seedSql,vars:{SITE_COUNTS_KEY:key}});
+  const service=await startLocalService({
+    seedSql:seedSql + `UPDATE users SET analytics_excluded=1 WHERE id='${id("growth5")}';
+      INSERT INTO analytics_start VALUES (1,'${new Date(NOW-7*DAY).toISOString()}');
+      INSERT INTO usage_daily(user_id,day,client,detect_characters) VALUES ('${id("growth5")}','${NOW.toISOString().slice(0,10)}','desktop',100);`,
+    vars:{SITE_COUNTS_KEY:key,TEST_INSTALLATION_HASHES:sha256Hex("00000000-1111-4222-8333-000000000005")}
+  });
   try {
     const call=client(service.base);
     const post=(body,h=headers)=>call("POST","/internal/site-counts",{body,headers:h});
@@ -81,7 +86,10 @@ const rawMail = (to, subject) =>
         requestKind:"user",terminalStatus:"completed",provider:"claude",outcome:"connected",
         privacyMode:i===5?"unmasked":"masked",consent:{wordingId:"usage-data-2026-12",at:new Date().toISOString()}}
     }))).flat();
+    batch.push({...batch[0],uuid:crypto.randomUUID(),timestamp:new Date(NOW-10*DAY).toISOString()});
     await call("POST","/ingest/batch/",{body:{api_key:"doedesk-client",batch}});
+    const counts=["users","analytics_users","events","analytics_events","usage_daily","analytics_usage_daily"].map(table=>service.query("SELECT count(*) AS n FROM "+table)[0].n);
+    same("analytics: test traffic dropped in mixed batch; users and pre-baseline history preserved",counts,[6,5,16,15,1,0]);
     const report=await call("GET","/admin/growth",{headers:{authorization:"Bearer "+service.adminKey}});
     expect("growth: protected user requests only; small mode groups stay hidden",report.text.includes("Completed a protected conversation</th><td>5</td>") && report.text.includes("masked") && !report.text.includes(">unmasked<"),report.status);
     expect("growth: authenticated dashboard, hidden small groups, no account details",report.status===200 && report.text.includes("GitHub") && report.text.includes("Activation and retention") && !report.text.includes(">linux<") && !report.text.includes("growth0@"),report.status);

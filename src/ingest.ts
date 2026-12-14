@@ -7,7 +7,7 @@
  *
  * The rules are `legal/consent-spec.md` section 11 and Privacy Policy 4.5.
  */
-import { ApiError, type Env, json, nowIso, placeOf, rateLimit, readJson, text } from "./http.ts";
+import { ApiError, type Env, json, nowIso, placeOf, rateLimit, readJson, sha256Hex, text } from "./http.ts";
 import { productEvent } from "./product-event.ts";
 import { usageDataRule } from "./regions.ts";
 
@@ -122,6 +122,10 @@ const installationOf = (env: Env, properties: Record<string, unknown>): string |
   return null;
 };
 
+// Keep test devices out even when they run a previously shipped build. No account lookup.
+const isTestInstallation = async (env: Env, id: string): Promise<boolean> =>
+  !!env.TEST_INSTALLATION_HASHES && env.TEST_INSTALLATION_HASHES.split(",").includes(await sha256Hex(id));
+
 /** The consent stamp an event from a consent region must carry: which wording, and when. */
 const consentOf = (value: unknown): { readonly wordingId: string; readonly at: string } | null => {
   if (value === null || typeof value !== "object") return null;
@@ -156,6 +160,7 @@ export const ingestBatch = async (request: Request, env: Env): Promise<Response>
   }
   const consentNeeded = usageDataRule(place) === "ask";
   const receivedAt = nowIso();
+  const tests = new Map<string, boolean>();
   const statements: Array<D1PreparedStatement> = [];
   for (const item of batch as ReadonlyArray<Record<string, unknown>>) {
     const uuid = text(item?.uuid, 64);
@@ -175,6 +180,8 @@ export const ingestBatch = async (request: Request, env: Env): Promise<Response>
     }
     const installation = installationOf(env, sent);
     if (installation === null) continue;
+    if (!tests.has(installation)) tests.set(installation, await isTestInstallation(env, installation));
+    if (tests.get(installation)) continue;
     const consent = consentOf(sent.consent ?? item.consent);
     if (consentNeeded && consent === null) continue;
     const stamp = consentOf(sent.detailConsent);
@@ -238,6 +245,7 @@ export const ingestChoice = async (request: Request, env: Env): Promise<Response
   if (installId === null || state === undefined || chosenAt === null || wordingId === null) {
     throw new ApiError(400, "invalid_request", "Send { installId (a random UUID), state, at, wordingId }.");
   }
+  if (await isTestInstallation(env, installId)) return json({ ok: true });
   await env.DB.prepare(
     "INSERT INTO usage_data_choices (install_id, state, chosen_at, basis, signal, wording_id, locale, received_at, country, app_version) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (install_id, chosen_at, state) DO NOTHING",
@@ -273,6 +281,7 @@ export const ingestCrash = async (request: Request, env: Env): Promise<Response>
   if (message === null) throw new ApiError(400, "invalid_request", "Send a message.");
   const receivedAt = nowIso();
   const installation = installationOf(env, { installId: body.installId });
+  if (installation !== null && await isTestInstallation(env, installation)) return json({ ok: true });
   await env.DB.prepare(
     "INSERT INTO crash_reports (id, received_at, day, source, app_version, platform, install_id, message, detail) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

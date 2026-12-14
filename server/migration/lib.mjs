@@ -260,6 +260,7 @@ export const backCopySql = (databaseFile) => {
     const objects = database.prepare(`SELECT type, name, sql FROM sqlite_master WHERE ${INTERNAL} AND sql IS NOT NULL ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, rowid`).all();
     const tables = objects.filter((object) => object.type === "table");
     const statements = ["PRAGMA defer_foreign_keys = TRUE"];
+    for (const view of objects.filter((object) => object.type === "view")) statements.push(`DROP VIEW IF EXISTS ${quoteName(view.name)}`);
     for (const table of [...tables].reverse()) statements.push(`DROP TABLE IF EXISTS ${quoteName(table.name)}`);
     for (const table of tables) statements.push(String(table.sql));
     for (const table of tables) {

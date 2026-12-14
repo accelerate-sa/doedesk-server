@@ -533,6 +533,7 @@ export const dashboardPage = async (env: Env, url: URL): Promise<string> => {
   const smsBucket = String(Math.floor(Date.now() / 1000 / 86_400));
 
   const [
+    baseline,
     accounts,
     newAccounts,
     activeInstalls,
@@ -550,34 +551,35 @@ export const dashboardPage = async (env: Env, url: URL): Promise<string> => {
     usage,
     recentCrashes,
   ] = await Promise.all([
-    one(db.prepare("SELECT COUNT(*) AS value FROM users")),
-    one(db.prepare("SELECT COUNT(*) AS value FROM users WHERE created_at >= ?").bind(sinceIso)),
-    one(db.prepare("SELECT COUNT(DISTINCT install_id) AS value FROM events WHERE day >= ?").bind(since)),
-    one(db.prepare("SELECT COUNT(*) AS value FROM events WHERE day >= ? AND event = 'client.turn.requested'").bind(since)),
+    db.prepare("SELECT starts_at FROM analytics_start").first<{ starts_at: string }>(),
+    one(db.prepare("SELECT COUNT(*) AS value FROM analytics_users")),
+    one(db.prepare("SELECT COUNT(*) AS value FROM analytics_users WHERE created_at >= ?").bind(sinceIso)),
+    one(db.prepare("SELECT COUNT(DISTINCT install_id) AS value FROM analytics_events WHERE day >= ?").bind(since)),
+    one(db.prepare("SELECT COUNT(*) AS value FROM analytics_events WHERE day >= ? AND event = 'client.turn.requested'").bind(since)),
     one(db.prepare("SELECT COUNT(*) AS value FROM crash_reports WHERE day >= ?").bind(since)),
     one(db.prepare("SELECT count AS value FROM rate_limits WHERE key = 'sms:all:86400' AND bucket = ?").bind(smsBucket)),
     rows<{ day: string; count: number }>(
-      db.prepare("SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS count FROM users WHERE created_at >= ? GROUP BY day").bind(sinceIso),
+      db.prepare("SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS count FROM analytics_users WHERE created_at >= ? GROUP BY day").bind(sinceIso),
     ),
     rows<{ day: string; count: number }>(
-      db.prepare("SELECT day, COUNT(DISTINCT install_id) AS count FROM events WHERE day >= ? GROUP BY day").bind(since),
+      db.prepare("SELECT day, COUNT(DISTINCT install_id) AS count FROM analytics_events WHERE day >= ? GROUP BY day").bind(since),
     ),
-    rows<Count>(db.prepare("SELECT field AS label, COUNT(*) AS count FROM users GROUP BY field ORDER BY count DESC")),
-    rows<Count>(db.prepare("SELECT workplace AS label, COUNT(*) AS count FROM users GROUP BY workplace ORDER BY count DESC")),
-    rows<Count>(db.prepare("SELECT COALESCE(country, 'Unknown') AS label, COUNT(*) AS count FROM users GROUP BY label ORDER BY count DESC LIMIT 8")),
-    rows<Count>(db.prepare("SELECT signup_method AS label, COUNT(*) AS count FROM users GROUP BY signup_method ORDER BY count DESC")),
+    rows<Count>(db.prepare("SELECT field AS label, COUNT(*) AS count FROM analytics_users GROUP BY field ORDER BY count DESC")),
+    rows<Count>(db.prepare("SELECT workplace AS label, COUNT(*) AS count FROM analytics_users GROUP BY workplace ORDER BY count DESC")),
+    rows<Count>(db.prepare("SELECT COALESCE(country, 'Unknown') AS label, COUNT(*) AS count FROM analytics_users GROUP BY label ORDER BY count DESC LIMIT 8")),
+    rows<Count>(db.prepare("SELECT signup_method AS label, COUNT(*) AS count FROM analytics_users GROUP BY signup_method ORDER BY count DESC")),
     rows<Count>(
       db
         .prepare(
-          "SELECT COALESCE(json_extract(properties, '$.provider'), 'unknown') AS label, COUNT(*) AS count FROM events " +
+          "SELECT COALESCE(json_extract(properties, '$.provider'), 'unknown') AS label, COUNT(*) AS count FROM analytics_events " +
             "WHERE day >= ? AND event = 'provider.request.completed' GROUP BY label ORDER BY count DESC LIMIT 8",
         )
         .bind(since),
     ),
-    rows<Count>(db.prepare("SELECT event AS label, COUNT(*) AS count FROM events WHERE day >= ? GROUP BY event ORDER BY count DESC LIMIT 8").bind(since)),
+    rows<Count>(db.prepare("SELECT event AS label, COUNT(*) AS count FROM analytics_events WHERE day >= ? GROUP BY event ORDER BY count DESC LIMIT 8").bind(since)),
     db
       .prepare(
-        `SELECT COALESCE(SUM(detect_characters), 0) AS characters, COALESCE(SUM(ocr_pages), 0) AS pages, COALESCE(SUM(worker_input_tokens), 0) AS tokens FROM (${monthRows("detect_characters, ocr_pages, worker_input_tokens")})`,
+        `SELECT COALESCE(SUM(detect_characters), 0) AS characters, COALESCE(SUM(ocr_pages), 0) AS pages, COALESCE(SUM(worker_input_tokens), 0) AS tokens FROM (${monthRows("user_id, detect_characters, ocr_pages, worker_input_tokens")}) WHERE user_id IN (SELECT id FROM analytics_users)`,
       )
       .bind(month)
       .first<{ characters: number; pages: number; tokens: number }>(),
@@ -593,6 +595,7 @@ export const dashboardPage = async (env: Env, url: URL): Promise<string> => {
     "overview",
     `<nav class="periods" aria-label="Period">${PERIODS.map((value) => `<a href="/admin?days=${value}"${value === period ? ' aria-current="true"' : ""}>${value}d</a>`).join("")}</nav>`,
     `<main class="grid">
+<section class="card full">Account and usage metrics exclude test accounts. App events are anonymous and counted separately. ${baseline ? `App history starts ${escapeHtml(baseline.starts_at.slice(0, 16).replace("T"," "))} UTC.` : ""} Crashes and SMS include all traffic.</section>
 ${tile("Accounts", number(accounts), `+${number(newAccounts)} new`)}
 ${tile("Active installs", number(activeInstalls), `${number(turns)} messages`)}
 ${tile(`Characters, ${monthName(month)}`, number(usage?.characters ?? 0), `${number(usage?.pages ?? 0)} pages · ${number(usage?.tokens ?? 0)} worker tokens`)}

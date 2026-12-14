@@ -204,7 +204,7 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
               WHEN event='provider.request.completed' AND json_extract(properties,'$.terminalStatus')='completed'
                 AND json_extract(properties,'$.requestKind')='user'
                 AND json_extract(properties,'$.privacyMode') IN ('masked','redacted') THEN 'Protected'
-            END AS milestone FROM events WHERE day>=? AND day<? AND length(install_id)=36
+            END AS milestone FROM analytics_events WHERE day>=? AND day<?
           ) WHERE milestone IS NOT NULL GROUP BY day,milestone HAVING count(DISTINCT install_id)>=5`).bind(totalsBefore,usageDataBefore),
         db.prepare(`DELETE FROM events WHERE ${expiredEvents}`).bind(...eventBindings),
       ]),
