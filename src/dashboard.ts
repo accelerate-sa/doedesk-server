@@ -502,6 +502,7 @@ export const FEEDBACK_BADGE = "<!--unread-feedback-->";
 
 const SECTIONS: ReadonlyArray<{ readonly id: Section; readonly href: string; readonly label: string }> = [
   { id: "overview", href: "/admin", label: "Overview" },
+  { id: "growth", href: "/admin/growth", label: "Growth" },
   { id: "accounts", href: "/admin/accounts", label: "Accounts" },
   { id: "distribution", href: "/admin/distribution", label: "Spread" },
   { id: "privacy", href: "/admin/privacy", label: "Privacy" },
@@ -598,9 +599,9 @@ ${tile(`Characters, ${monthName(month)}`, number(usage?.characters ?? 0), `${num
 ${tile("Crashes", number(crashes), `${number(smsToday)} SMS today`)}
 ${dailyChart("New accounts", days, new Map(signupsByDay.map((row) => [row.day, row.count])))}
 ${dailyChart("Active installs", days, new Map(activeByDay.map((row) => [row.day, row.count])), activeInstalls)}
-${breakdown("Field", fields, FIELD_LABELS)}
-${breakdown("Workplace", workplaces, WORKPLACE_LABELS)}
-${breakdown("Country", countries)}
+${breakdown("Field · 5+ accounts", fields.filter(r=>r.count>=5), FIELD_LABELS)}
+${breakdown("Workplace · 5+ accounts", workplaces.filter(r=>r.count>=5), WORKPLACE_LABELS)}
+${breakdown("Country · 5+ accounts", countries.filter(r=>r.count>=5))}
 ${breakdown("Sign-in", methods, { phone: "Phone", email: "Email" })}
 ${breakdown("AI provider", providers)}
 ${breakdown("Events", events)}

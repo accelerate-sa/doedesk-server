@@ -199,12 +199,12 @@ const seedA = [
     event("new-app", { distinct_id: "11111111-2222-4333-8444-555555555555", install_id: "11111111-2222-4333-8444-555555555555" }),
   ]),
   insert("usage_data_choices", [
-    { install_id: "past", state: "on_consented", chosen_at: daysAgo(401).toISOString(), received_at: near(daysAgo(400), -HOUR) },
-    { install_id: "kept", state: "on_consented", chosen_at: daysAgo(399).toISOString(), received_at: near(daysAgo(400), +HOUR) },
+    { install_id: "past", state: "on_consented", chosen_at: daysAgo(30).toISOString(), received_at: near(daysAgo(30), -HOUR) },
+    { install_id: "kept", state: "on_consented", chosen_at: daysAgo(29).toISOString(), received_at: near(daysAgo(30), +HOUR) },
   ]),
   insert("crash_reports", [
-    { id: "crash-past", received_at: daysAgo(181).toISOString(), day: dayOf(daysAgo(181)), source: "desktop", message: "m", detail: "{}" },
-    { id: "crash-kept", received_at: daysAgo(180).toISOString(), day: dayOf(daysAgo(180)), source: "desktop", message: "m", detail: "{}" },
+    { id: "crash-past", received_at: daysAgo(14).toISOString(), day: dayOf(daysAgo(14)), source: "desktop", message: "m", detail: "{}" },
+    { id: "crash-kept", received_at: daysAgo(13).toISOString(), day: dayOf(daysAgo(13)), source: "desktop", message: "m", detail: "{}" },
   ]),
   insert("rights_requests", [
     { id: "request-past", handled_at: near(FIVE_YEARS, -DAY), type: "access", channel: "email", outcome: "done" },
@@ -380,8 +380,10 @@ const mustNotBeLogged = new Set();
     expect("link: one sent before this change, with the values as a query, still asks", legacy.searchParams.get("t")?.length === 64 && legacyPage.includes("Confirm sign-in"), legacyPage.slice(0, 200));
 
     // --- Correcting and withdrawing the onboarding answers --------------------------------------
+    await call("POST", "/v1/me/profile", { body: { discovery: "personal@example.com" }, token: person.token });
+    same("discovery: unknown labels are not stored", (await call("GET","/v1/me",{token:person.token})).json.discovery, null);
     const answers = async () => ({ ...service.query("SELECT field, field_other, workplace, profile_at IS NOT NULL AS answered FROM users WHERE id = ?", person.accountId)[0] });
-    await call("POST", "/v1/me/profile", { body: { field: "legal", fieldOther: null, workplace: "self" }, token: person.token });
+    await call("POST", "/v1/me/profile", { body: { field: "legal", fieldOther: null, workplace: "self", discovery:"github" }, token: person.token });
     same("answers: saved", await answers(), { field: "legal", field_other: null, workplace: "self", answered: 1 });
     await call("POST", "/v1/me/profile", { body: { field: "other", fieldOther: "Notary", workplace: "small_company" }, token: person.token });
     same("answers: corrected by sending them again", await answers(), { field: "other", field_other: "Notary", workplace: "small_company", answered: 1 });
@@ -410,7 +412,7 @@ const mustNotBeLogged = new Set();
     };
     same("export: the account, as held, with the region its worker runs in", copy.json?.account, { id: person.accountId, email: "new.app@person.example", phone: null, createdAt: held.user.created_at, signUpMethod: "email", signUpCountry: "SA", lastActiveAt: null, region: "eu", regionUpdatedAt: moved.json?.regionUpdatedAt });
     same("export: every change of region, and nobody else's", copy.json?.regionHistory, [{ from_region: "sa", to_region: "eu", changed_at: held.user.region_updated_at, client: "desktop" }]);
-    same("export: the onboarding answers", { ...copy.json?.onboardingAnswers, answeredAt: undefined }, { field: "other", fieldOther: "Notary", workplace: "small_company" });
+    same("export: the onboarding answers", { ...copy.json?.onboardingAnswers, answeredAt: undefined }, { field: "other", fieldOther: "Notary", workplace: "small_company", discovery:"github" });
     same("export: every sign-in, marking the one that asked", copy.json?.signIns?.map(({ thisSignIn, ...rest }) => rest), held.sessions);
     same("export: three sign-ins, one of them this one", [copy.json?.signIns?.length, copy.json?.signIns?.filter((item) => item.thisSignIn).length], [3, 1]);
     same("export: the usage records, day by day", copy.json?.usage?.daily?.map((row) => [row.day, row.client, row.detect_requests, row.detect_characters, row.ocr_files, row.ocr_pages]), held.daily.map((row) => [row.day, row.client, row.detect_requests, row.detect_characters, row.ocr_files, row.ocr_pages]));
@@ -479,7 +481,7 @@ const mustNotBeLogged = new Set();
       ["sent-extras", oldInstall, oldInstall, "SA", "0.1.10"],
       ["sent-old-app", oldInstall, oldInstall, "SA", "0.1.10"],
     ]);
-    same("events: properties that name an account or a person are removed", JSON.parse(stored[0].properties), { installId: oldInstall, platform: "darwin", t3CodeVersion: "0.1.10", provider: "claude" });
+    same("events: properties that name an account or a person are removed", JSON.parse(stored[0].properties), { installId: oldInstall, platform: "darwin", t3CodeVersion: "0.1.10" });
     const eventColumns = service.query("SELECT name FROM pragma_table_info('events')").map((row) => row.name);
     expect("events: the table has no column for an account, and no stored event holds one", !eventColumns.some((name) => /user|account|email|phone|ip/.test(name)) && !JSON.stringify(service.query("SELECT * FROM events")).includes(oldApp.accountId) && !JSON.stringify(stored).includes(providerHash), eventColumns);
     const install = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -508,11 +510,14 @@ const mustNotBeLogged = new Set();
       { install_id: install, state: "off", chosen_at: "2026-11-02T10:00:00.000Z", basis: null, signal: null, wording_id: "usage-data-2026-11", locale: null, country: "DE", app_version: null },
     ]]);
     same("choice: an identifier that is not a random one, an unknown state, or no wording is refused", [(await choice({ installId: oldInstall, state: "off", at: "2026-11-02T10:00:00Z", wordingId: "w" })).status, (await choice({ installId: install, state: "maybe", at: "2026-11-02T10:00:00Z", wordingId: "w" })).status, (await choice({ installId: install, state: "off", at: "2026-11-02T10:00:00Z" })).status], [400, 400, 400]);
-    const crash = await call("POST", "/ingest/crash", { body: { message: "Boom", stack: "at x", source: "desktop", installId: install, context: { prompt: "a client's secret", account: oldApp.accountId } } });
+    const detailConsent = { wordingId: "diagnostics-2026-12", at: daysAgo(16).toISOString() };
+    same("diagnostics: basic agreement is not a diagnostic grant", (await call("POST","/ingest/crash",{body:{message:"denied",consent}})).status,400);
+    const crash = await call("POST", "/ingest/crash", { body: { detailConsent, message: "Boom", stack: "at x", source: "desktop", installId: install, context: { prompt: "a client's secret", account: oldApp.accountId } } });
     same("error report: the free-form context is not stored", [crash.status, service.query("SELECT install_id, detail FROM crash_reports WHERE message = 'Boom'").map((row) => ({ ...row }))], [200, [{ install_id: install, detail: '{"stack":"at x"}' }]]);
 
     // --- The owner's dashboard: nobody but the owner --------------------------------------------
     for (const [method, path, body] of [
+      ["GET", "/admin/growth"],
       ["GET", "/admin/privacy"],
       ["GET", "/admin/mail"],
       ["GET", "/admin/mail/mail-unread-one"],
@@ -635,8 +640,8 @@ const mustNotBeLogged = new Set();
     same("old identifiers: 'before' removes every event before the day given", [beforeRun.json?.events, beforeRun.json?.before, uuids("uuid LIKE 'event-%'")], [1, dayOf(daysAgo(380)), ["event-new-app", "event-plain-old-app"]]);
     await adminPost("/admin/maintenance/usage-events", { scope: "legacy", confirm: "DELETE" });
     same("old identifiers: 'legacy' leaves only events under a random identifier", [uuids("1 = 1"), (await dry("scope=legacy")).events], [["event-new-app"], 0]);
-    // Two events under a random identifier, either side of 400 days, for the nightly job below.
-    await batch([newItem("night-past", { timestamp: daysAgo(401).toISOString() }), newItem("night-kept", { timestamp: daysAgo(400).toISOString() })]);
+    // Two events under a random identifier, either side of 30 days, for the nightly job below.
+    await batch([newItem("night-past", { timestamp: daysAgo(30).toISOString() }), newItem("night-kept", { timestamp: daysAgo(29).toISOString() })]);
 
     // --- Sign-ins expire ------------------------------------------------------------------------
     same("sign-ins: one unused for twelve months is refused before the nightly job has run; one used a day inside is not", [(await call("GET", "/v1/me", { token: token("idle-expired") })).status, (await call("GET", "/v1/me", { token: token("idle-alive") })).status], [401, 200]);
@@ -646,6 +651,16 @@ const mustNotBeLogged = new Set();
     await call("POST", "/v1/auth/sign-out", { token: leaving.token });
     expect("sign-ins: signing out leaves the account the date it was last used", Math.abs(Date.parse(service.query("SELECT last_active_at FROM users WHERE id = ?", leaving.accountId)[0].last_active_at) - Date.now()) < 120_000 && count("sessions WHERE user_id = ?", leaving.accountId) === 0);
 
+    const detailItem = (name, days, grant) => newItem(name, {event:"provider.turn.completed",timestamp:daysAgo(days).toISOString(),
+      properties:{detailConsent:grant,consent,model:"private project",inputTokens:24,unknown:"secret"}});
+    const checks = await batch([detailItem("refused",1,undefined),detailItem("expired",14,detailConsent),detailItem("current",13,detailConsent),
+      newItem("basic",{event:"provider.request.completed",properties:{inputTokens:17,model:"private project",durationMs:8000,privacyMode:"masked",prompt:"secret"}}),
+      newItem("unknown",{event:"unexpected.event"})]);
+    same("privacy: no new event types or detailed turns without a separate stamp",checks.json.dropped,2);
+    const basic = JSON.parse(service.query("SELECT properties FROM events WHERE uuid='sent-basic'")[0].properties);
+    const detailed = JSON.parse(service.query("SELECT properties FROM events WHERE uuid='sent-current'")[0].properties);
+    same("privacy: only projected basic and detailed properties", [basic.latency,basic.privacyMode,basic.inputTokens??null,detailed.inputTokens,detailed.modelFamily,JSON.stringify([basic,detailed]).includes("secret")],["5-30s","masked",null,24,"other",false]);
+    await batch(Array.from({length:5},(_,i)=>newItem("rollup-"+i,{event:"client.turn.requested",timestamp:daysAgo(31).toISOString(), properties:{installId:id("rollup-"+i)}})));
     // --- The nightly job: exactly what is past its time -----------------------------------------
     // `idle-alive` was used a moment ago, so its place at the boundary is taken by a fresh row.
     const expectDeleted = {
@@ -662,7 +677,7 @@ const mustNotBeLogged = new Set();
     const line = (name) => report.rules.find((item) => item.id === name)?.rows;
     const snapshot = () => JSON.stringify(["users", "sessions", "login_requests", "contact_mail", "acceptances", "rights_requests", "deletion_receipts", "crash_reports", "usage_data_choices", "test_inbox", "usage", "usage_daily"].map((table) => service.query(`SELECT * FROM ${table} ORDER BY 1, 2`)));
     const beforeNight = snapshot();
-    same("retention dry run: counts what tonight would delete, per rule", { sign_in_attempts: line("sign_in_attempts"), sessions: line("sessions"), accounts: line("accounts"), contact_mail: line("contact_mail"), acceptances: line("acceptances"), rights_requests: line("rights_requests"), deletion_receipts: line("deletion_receipts"), error_reports: line("error_reports"), usage_data: line("usage_data"), usage_data_choices: line("usage_data_choices"), test_mail: line("test_mail"), counters: line("rate_limit_counters") >= 1 }, { ...Object.fromEntries(Object.entries(expectDeleted).map(([name, list]) => [name, list.length])), usage_data: 1, usage_data_choices: 1, test_mail: 1, counters: true });
+    same("retention dry run: counts what tonight would delete, per rule", { sign_in_attempts: line("sign_in_attempts"), sessions: line("sessions"), accounts: line("accounts"), contact_mail: line("contact_mail"), acceptances: line("acceptances"), rights_requests: line("rights_requests"), deletion_receipts: line("deletion_receipts"), error_reports: line("error_reports"), usage_data: line("usage_data"), usage_data_choices: line("usage_data_choices"), test_mail: line("test_mail"), counters: line("rate_limit_counters") >= 1 }, { ...Object.fromEntries(Object.entries(expectDeleted).map(([name, list]) => [name, list.length])), usage_data: 7, usage_data_choices: 1, test_mail: 1, counters: true });
     expect("retention dry run: changes nothing, and is marked as not applied", report.applied === false && snapshot() === beforeNight && report.rules.every((item) => typeof item.kept === "string" && typeof item.what === "string"), report);
     expect("retention: the privacy page shows the same table, with each period", (await call("GET", "/admin/privacy", { headers: admin })).text.includes("24 months without use") && privacyPage.text.includes("Due now"));
 
@@ -680,7 +695,8 @@ const mustNotBeLogged = new Set();
     same("retention: mail goes twelve months after it was closed, or after it closed itself; not before", ids("contact_mail").filter((v) => /closed/.test(v)).sort(), ["mail-closed-kept", "mail-never-closed-kept"]);
     same("retention: proof for accounts deleted five years ago goes; newer proof stays", ids("acceptances").filter((v) => v.startsWith("acceptance-")), ["acceptance-kept"]);
     same("retention: the log of requests is kept five years", ids("rights_requests").filter((v) => v.startsWith("request-")), ["request-kept"]);
-    same("retention: error reports are kept 180 days, usage events and records of the choice 400", [ids("crash_reports").filter((v) => v.startsWith("crash-")), ids("events", "uuid").filter((v) => v.startsWith("sent-night-")), ids("usage_data_choices", "install_id").filter((v) => v === "past" || v === "kept")], [["crash-kept"], ["sent-night-kept"], ["kept"]]);
+    same("retention: error reports are kept 14 days, usage events and records of the choice 30", [ids("crash_reports").filter((v) => v.startsWith("crash-")), ids("events", "uuid").filter((v) => v.startsWith("sent-night-")), ids("usage_data_choices", "install_id").filter((v) => v === "past" || v === "kept")], [["crash-kept"], ["sent-night-kept"], ["kept"]]);
+    same("retention: no IDs in the daily milestone, small groups omitted, diagnostic expires early", [service.query("SELECT * FROM product_totals").map(r=>({...r})),count("events WHERE uuid='sent-expired'"),count("events WHERE uuid='sent-current'")],[[{day:dayOf(daysAgo(31)),milestone:"Requested",installations:5}],0,1]);
     same("retention: an ended confirmation goes, a test message goes after a day, old counters go and the SMS count stays", [ids("deletion_receipts", "token_hash").filter((v) => v.startsWith("receipt-")), service.query("SELECT raw FROM test_inbox WHERE address = 'e2e-abcdefgh@doedesk.com'").map((row) => row.raw), count("rate_limits WHERE key = 'mail:ip:203.0.113.9:3600'"), count("rate_limits WHERE key = 'sms:all:86400' AND count = 7")], [["receipt-kept"], ["new"], 1, 1]);
     same("retention: the bystander's account, sign-in, usage and acceptance are untouched", [count("sessions WHERE user_id = ?", id("bystander")), count("usage_daily WHERE user_id = ?", id("bystander")), count("usage WHERE user_id = ?", id("bystander")), count("acceptances WHERE user_id = ? AND account_closed_at IS NULL", id("bystander"))], [1, 1, 1, 1]);
     const afterNight = snapshot();
@@ -798,8 +814,8 @@ const mustNotBeLogged = new Set();
 
     // --- Only random identifiers ----------------------------------------------------------------
     const sent = await call("POST", "/ingest/batch", { body: { api_key: "doedesk-client", batch: [
-      { uuid: "b-old", event: "x", distinct_id: "a".repeat(64), properties: { installId: "a".repeat(64) } },
-      { uuid: "b-new", event: "x", distinct_id: "0f8fad5b-d9cb-469f-a165-70867728950e", properties: { installId: "0f8fad5b-d9cb-469f-a165-70867728950e" } },
+      { uuid: "b-old", event: "client.turn.requested", distinct_id: "a".repeat(64), properties: { installId: "a".repeat(64) } },
+      { uuid: "b-new", event: "client.turn.requested", distinct_id: "0f8fad5b-d9cb-469f-a165-70867728950e", properties: { installId: "0f8fad5b-d9cb-469f-a165-70867728950e" } },
     ] }, headers: from("SA") });
     same("random identifiers only: an event under the old form is no longer stored", [sent.json, service.query("SELECT uuid FROM events").map((row) => row.uuid)], [{ status: 1, stored: 1, dropped: 1 }, ["b-new"]]);
 

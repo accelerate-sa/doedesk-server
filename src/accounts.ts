@@ -26,6 +26,11 @@ export const FIELDS = [
   "other",
 ] as const;
 
+export const DISCOVERY = {
+  x: "X / Twitter", linkedin: "LinkedIn", google: "Google Search", github: "GitHub", ai: "AI assistant",
+  messaging: "WhatsApp or Telegram", referral: "Friend or colleague", youtube: "YouTube", other: "Other",
+};
+
 export const WORKPLACES = ["self", "small_company", "large_company", "government"] as const;
 
 export interface Account {
@@ -36,6 +41,7 @@ export interface Account {
   readonly profileAnswered: boolean;
   readonly field: string | null;
   readonly workplace: string | null;
+  readonly discovery: string | null;
   /** Where the worker for this account's sealed documents runs. See worker-regions.ts. */
   readonly region: AccountRegion;
   /** When the person last changed the region. Null: it is what the account started with. */
@@ -53,6 +59,7 @@ interface UserRow {
   readonly profile_at: string | null;
   readonly field: string | null;
   readonly workplace: string | null;
+  readonly discovery: string | null;
   readonly region: string;
   readonly region_updated_at: string | null;
 }
@@ -65,12 +72,13 @@ const accountOf = (row: UserRow): Account => ({
   profileAnswered: row.profile_at !== null,
   field: row.field,
   workplace: row.workplace,
+  discovery: row.discovery,
   // A value no code wrote reads as the region with no restriction, never as someone else's.
   region: accountRegion(row.region) ?? "global",
   regionUpdatedAt: row.region_updated_at,
 });
 
-const USER_COLUMNS = "users.id, users.email, users.phone, users.is_admin, users.profile_at, users.field, users.workplace, users.region, users.region_updated_at";
+const USER_COLUMNS = "users.id, users.email, users.phone, users.is_admin, users.profile_at, users.field, users.workplace, users.discovery, users.region, users.region_updated_at";
 
 /** What the apps show for an account. A phone number is shown with its middle hidden. */
 export const publicAccount = (account: Account) => ({
@@ -229,8 +237,11 @@ export const saveProfile = async (
   const workplace = WORKPLACES.includes(body.workplace as (typeof WORKPLACES)[number])
     ? (body.workplace as string)
     : null;
-  await env.DB.prepare("UPDATE users SET field = ?, field_other = ?, workplace = ?, profile_at = ? WHERE id = ?")
-    .bind(field, field === "other" ? text(body.fieldOther, 80) : null, workplace, nowIso(), userId)
+  const discovery = typeof body.discovery === "string" && Object.hasOwn(DISCOVERY, body.discovery) ? body.discovery : null;
+  // An old app can edit the original fields without erasing a newer answer. Removing all answers clears it.
+  const keep = !Object.hasOwn(body, "discovery") && (field !== null || workplace !== null);
+  await env.DB.prepare("UPDATE users SET field = ?, field_other = ?, workplace = ?, discovery = CASE WHEN ? THEN discovery ELSE ? END, profile_at = ? WHERE id = ?")
+    .bind(field, field === "other" ? text(body.fieldOther, 80) : null, workplace, keep ? 1 : 0, discovery, nowIso(), userId)
     .run();
 };
 

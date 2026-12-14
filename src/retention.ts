@@ -29,6 +29,7 @@ import {
   SESSION_IDLE_MONTHS,
   SIGN_IN_ATTEMPT_DAYS_AFTER_EXPIRY,
   TEST_MAIL_DAYS,
+  AGGREGATE_DAYS,
   USAGE_DATA_DAYS,
 } from "./periods.ts";
 import { accountDeletionStatements } from "./rights.ts";
@@ -57,9 +58,10 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
 
   const attemptsBefore = iso(daysBefore(SIGN_IN_ATTEMPT_DAYS_AFTER_EXPIRY, now));
   const testMailBefore = iso(daysBefore(TEST_MAIL_DAYS, now));
-  const usageDataBefore = utcDay(daysBefore(USAGE_DATA_DAYS, now));
+  const usageDataBefore = utcDay(daysBefore(USAGE_DATA_DAYS - 1, now));
+  const totalsBefore = utcDay(daysBefore(AGGREGATE_DAYS - 1, now));
   const choicesBefore = iso(daysBefore(USAGE_DATA_DAYS, now));
-  const errorReportsBefore = utcDay(daysBefore(ERROR_REPORT_DAYS, now));
+  const errorReportsBefore = utcDay(daysBefore(ERROR_REPORT_DAYS - 1, now));
   const sessionsBefore = iso(monthsBefore(SESSION_IDLE_MONTHS, now));
   const accountsBefore = iso(monthsBefore(ACCOUNT_UNUSED_MONTHS, now));
   const mailClosedBefore = iso(monthsBefore(CONTACT_MAIL_MONTHS_AFTER_CLOSED, now));
@@ -164,11 +166,37 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
       apply: () => rollUpUsage(env, now),
     },
     {
+      id: "site_counts",
+      what: "Daily site counters",
+      kept: `${AGGREGATE_DAYS} days`,
+      count: db.prepare("SELECT COUNT(*) AS n FROM site_counts WHERE day < ?").bind(totalsBefore),
+      apply: batch([db.prepare("DELETE FROM site_counts WHERE day < ?").bind(totalsBefore)]),
+    },
+    {
+      id: "product_totals",
+      what: "Aggregate product milestones",
+      kept: `${AGGREGATE_DAYS} days`,
+      count: db.prepare("SELECT COUNT(*) AS n FROM product_totals WHERE day < ?").bind(totalsBefore),
+      apply: batch([db.prepare("DELETE FROM product_totals WHERE day < ?").bind(totalsBefore)]),
+    },
+    {
       id: "usage_data",
       what: "App usage events",
-      kept: `${USAGE_DATA_DAYS} days`,
-      count: db.prepare("SELECT COUNT(*) AS n FROM events WHERE day < ?").bind(usageDataBefore),
-      apply: batch([db.prepare("DELETE FROM events WHERE day < ?").bind(usageDataBefore)]),
+      kept: `${USAGE_DATA_DAYS} days; detailed turns ${ERROR_REPORT_DAYS} days`,
+      count: db.prepare("SELECT COUNT(*) AS n FROM events WHERE day < ? OR (event='provider.turn.completed' AND day < ?)").bind(usageDataBefore,errorReportsBefore),
+      apply: batch([
+        db.prepare(`INSERT OR IGNORE INTO product_totals(day,milestone,installations)
+          SELECT day,milestone,count(DISTINCT install_id) FROM (
+            SELECT day,install_id, CASE
+              WHEN event='client.turn.requested' THEN 'Requested'
+              WHEN event='provider.session' AND json_extract(properties,'$.outcome')='connected' THEN 'Connected'
+              WHEN event='provider.request.completed' AND json_extract(properties,'$.terminalStatus')='completed'
+                AND json_extract(properties,'$.requestKind')='user'
+                AND json_extract(properties,'$.privacyMode') IN ('masked','redacted') THEN 'Protected'
+            END AS milestone FROM events WHERE day>=? AND day<? AND length(install_id)=36
+          ) WHERE milestone IS NOT NULL GROUP BY day,milestone HAVING count(DISTINCT install_id)>=5`).bind(totalsBefore,usageDataBefore),
+        db.prepare("DELETE FROM events WHERE day < ? OR (event='provider.turn.completed' AND day < ?)").bind(usageDataBefore,errorReportsBefore),
+      ]),
     },
     {
       id: "usage_data_choices",
@@ -187,9 +215,9 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
     {
       id: "agent_feedback",
       what: "Anonymous agent feedback reports",
-      kept: `${USAGE_DATA_DAYS} days`,
-      count: db.prepare("SELECT COUNT(*) AS n FROM agent_feedback WHERE day < ?").bind(usageDataBefore),
-      apply: batch([db.prepare("DELETE FROM agent_feedback WHERE day < ?").bind(usageDataBefore)]),
+      kept: `${ERROR_REPORT_DAYS} days`,
+      count: db.prepare("SELECT COUNT(*) AS n FROM agent_feedback WHERE day < ?").bind(errorReportsBefore),
+      apply: batch([db.prepare("DELETE FROM agent_feedback WHERE day < ?").bind(errorReportsBefore)]),
     },
     {
       id: "contact_mail",

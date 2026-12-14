@@ -13,6 +13,7 @@
 //
 //   bun server/test/features.mjs                             the Worker (Miniflare)
 //   DOEDESK_TEST_TARGET=bun bun server/test/features.mjs     the server, on Bun
+import { siteLabels } from "../../src/site-counts.ts";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { createServer } from "node:http";
@@ -58,6 +59,35 @@ const rawMail = (to, subject) =>
   ].join("\r\n");
 
 // =====================================================================================================
+// Only bounded labels cross from the site to the API.
+{
+  const page = new Response("",{headers:{"content-type":"text/html"}});
+  const hit = (headers={}) => siteLabels(new Request("https://doedesk.com/?utm_campaign=secret&utm_source=github",{headers}),page);
+  same("site: no arbitrary URL, email, campaign, IP or browser detail",hit({referer:"https://example.org/private","user-agent":"private-value"}),{source:"github",campaign:"other",country:"XX"});
+  same("site: privacy signals and bots", [hit({dnt:"1"}),hit({"sec-gpc":"1"}),hit({"user-agent":"testbot"})],[null,null,null]);
+  const key = "test".repeat(10);
+  const headers={authorization:"Bearer "+key};
+  const seedSql=Array.from({length:6},(_,i)=>userSql("growth"+i,new Date(NOW-32*DAY))).join("\n");
+  const service=await startLocalService({seedSql,vars:{SITE_COUNTS_KEY:key}});
+  try {
+    const call=client(service.base);
+    const post=(body,h=headers)=>call("POST","/internal/site-counts",{body,headers:h});
+    same("site: no unauthorized, unbounded or extra fields",[(await post(hit(),{})).status,(await post({...hit(),campaign:"secret"})).status,(await post({...hit(),email:"secret"})).status],[401,400,400]);
+    for(let i=0;i<5;i++) await post(hit());
+    await post({download:"linux"});
+    same("site: daily independent counters only",service.query("SELECT metric,hits FROM site_counts ORDER BY metric").map(r=>[r.metric,r.hits]),[["campaign",5],["country",5],["download",1],["source",5]]);
+    const batch=Array.from({length:6},(_,i)=>["client.turn.requested","provider.request.completed","provider.session"].map(event=>({
+      uuid:crypto.randomUUID(),event,properties:{installId:"00000000-1111-4222-8333-00000000000"+i,
+        requestKind:"user",terminalStatus:"completed",provider:"claude",outcome:"connected",
+        privacyMode:i===5?"unmasked":"masked",consent:{wordingId:"usage-data-2026-12",at:new Date().toISOString()}}
+    }))).flat();
+    await call("POST","/ingest/batch/",{body:{api_key:"doedesk-client",batch}});
+    const report=await call("GET","/admin/growth",{headers:{authorization:"Bearer "+service.adminKey}});
+    expect("growth: protected user requests only; small mode groups stay hidden",report.text.includes("Completed a protected conversation</th><td>5</td>") && report.text.includes("masked") && !report.text.includes(">unmasked<"),report.status);
+    expect("growth: authenticated dashboard, hidden small groups, no account details",report.status===200 && report.text.includes("GitHub") && report.text.includes("Activation and retention") && !report.text.includes(">linux<") && !report.text.includes("growth0@"),report.status);
+  } finally { await service.stop(); }
+}
+
 // The freeze
 {
   const yesterday = new Date(NOW - DAY);
@@ -99,7 +129,7 @@ const rawMail = (to, subject) =>
       "deleting the account": await call("DELETE", "/v1/me", { token: token("frozen") }),
       "usage events": await call("POST", "/ingest/batch", { body: { api_key: "doedesk-client", batch: [] } }),
       "the usage-data choice": await call("POST", "/ingest/choice", { body: { api_key: "doedesk-client" } }),
-      "an error report": await call("POST", "/ingest/crash", { body: { message: "Boom" } }),
+      "an error report": await call("POST", "/ingest/crash", { body: { message: "Boom", detailConsent:{wordingId:"diagnostics-2026-12",at:new Date().toISOString()} } }),
     };
     for (const answer of Object.values(refused)) note(answer);
     const wrong = Object.entries(refused).filter(([, answer]) => !(answer.status === 503 && answer.json?.error?.code === "maintenance" && answer.headers.get("retry-after") === "300"));
@@ -278,7 +308,7 @@ if (ON_SERVER) {
     same("country: the forwarding Worker's word is taken with its secret, and is nothing without it", [await options({ ...worker, "x-doedesk-forward-secret": forwardSecret }), await options(worker), await options({ ...worker, "x-doedesk-forward-secret": "wrong" })], [["SA", "phone+email", "notice"], [null, "email", "ask"], [null, "email", "ask"]]);
 
     // The address is what rate limits count by: two callers behind the proxy are two callers.
-    const crash = (ip) => call("POST", "/ingest/crash", { body: { message: "Boom" }, headers: { "x-forwarded-for": ip } });
+    const crash = (ip) => call("POST", "/ingest/crash", { body: { message: "Boom", detailConsent:{wordingId:"diagnostics-2026-12",at:new Date().toISOString()} }, headers: { "x-forwarded-for": ip } });
     for (let index = 0; index < 60; index += 1) await crash("203.0.113.9");
     same("address: a caller past its limit is refused, and another caller behind the same proxy is not", [(await crash("203.0.113.9")).status, (await crash("203.0.113.10")).status, (await crash("198.51.100.1, 203.0.113.9")).status], [429, 200, 429]);
     expect("address: the counter is kept under the caller's address, not the proxy's", service.query("SELECT key FROM rate_limits WHERE key LIKE 'crash:%'").map((row) => row.key).sort().join() === "crash:203.0.113.10:3600,crash:203.0.113.9:3600", service.query("SELECT key FROM rate_limits"));

@@ -10,6 +10,7 @@
  * account and day.
  */
 import { authenticate, changeRegion, publicAccount, saveProfile } from "./accounts.ts";
+import { recordSiteCounts, receiveSiteCounts } from "./site-counts.ts";
 import { adminDashboard } from "./admin.ts";
 import { AZURE_RESULT_PATH, azureAnalyze, azureAnalyzeResult, isAzureAnalyzePath } from "./azure-di.ts";
 import { azureLanguageAnalyzeText, isAzureLanguagePath } from "./azure-language.ts";
@@ -91,6 +92,7 @@ const api = async (request: Request, env: Env, url: URL, context?: ExecutionCont
         ...publicAccount(account),
         field: account.field,
         workplace: account.workplace,
+        discovery: account.discovery,
         // Whether the hosted worker is included for this account, and if so the one for its region:
         // whether it has one now, and what the app shows of it.
         worker: about.worker,
@@ -109,7 +111,7 @@ const api = async (request: Request, env: Env, url: URL, context?: ExecutionCont
         ...about.beside,
       });
     }
-    // Saves the two onboarding answers. Sending it again corrects them; sending nulls withdraws them.
+    // Saves the optional onboarding answers. Sending it again corrects them; sending nulls withdraws them.
     case "POST /v1/me/profile": {
       const account = await authenticate(request, env);
       await saveProfile(env, account.userId, await readJson(request));
@@ -135,6 +137,8 @@ const api = async (request: Request, env: Env, url: URL, context?: ExecutionCont
       return ingestChoice(request, env);
     case "POST /ingest/crash":
       return ingestCrash(request, env);
+    case "POST /internal/site-counts":
+      return receiveSiteCounts(request, env);
     case "POST /internal/inbound-mail":
       return receiveRelayedMail(request, env);
     default:
@@ -198,9 +202,12 @@ export default {
         });
       }
       // The Worker without a database (after the API moved to Jeddah): the site, its redirects and
-      // contact mail only. Every API address there is gone, and nothing reads or writes data.
+      // contact mail. Optional site counters go to the API with no visitor identifiers.
       if (!hasDatabase(settings)) {
-        return onSite && !confirming ? await site(request, env, url) : json({ error: { code: "not_found", message: "Not found." } }, 404);
+        if (!onSite || confirming) return json({ error: { code: "not_found", message: "Not found." } }, 404);
+        const response = await site(request, env, url);
+        context?.waitUntil(recordSiteCounts(request, response, env).catch(() => undefined));
+        return response;
       }
       // The emailed link lands on the site; any host answers it so a local run can be tested.
       if (confirming) return await confirmLink(request, env);

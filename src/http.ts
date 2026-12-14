@@ -102,6 +102,9 @@ export interface Env extends WorkerRegionEnv {
   readonly MAIL_RELAY_KEY?: string;
   /** Opens `POST /internal/inbound-mail`. Unset: that route does not exist. */
   readonly MAIL_INGEST_KEY?: string;
+  readonly SITE_COUNTS_KEY?: string;
+  readonly MONTHLY_HOST_USD?: string;
+  readonly serviceMetrics?: () => ReadonlyArray<{name:string; active:number; requests:number; busy:number; p95:number}>;
   /** Cloudflare Turnstile widget keys and protected phone number for public legal pages. */
   readonly TURNSTILE_SITE_KEY?: string;
   readonly TURNSTILE_SECRET_KEY?: string;

@@ -83,10 +83,12 @@
 	#   - the last part of the caller's address: 203.0.113.0, not 203.0.113.57.
 	# Bodies are never logged by Caddy. Kept seven days, the figure in the Privacy Policy.
 	log {
-		output file /var/log/caddy/doedesk-api.log {
+		output file /var/log/caddy/doedesk-access.log {
 			roll_size 50MiB
-			roll_keep 14
-			roll_keep_for 168h
+			# Size alone can leave a low-traffic file open indefinitely.
+			roll_at 00:00
+			roll_keep 6
+			roll_keep_for 144h
 		}
 		format filter {
 			wrap json

@@ -115,7 +115,7 @@ try {
   await curl("/v1/me", ["--header", `authorization: Bearer ${TOKEN}`]);
   await curl("/v1/auth/email/start", ["--request", "POST", "--header", "content-type: application/json", "--data", JSON.stringify({ email: SECRETS.email, device: SECRETS.body })]);
   await sleep(1500);
-  const log = readFileSync(join(folder, "doedesk-api.log"), "utf8");
+  const log = readFileSync(join(folder, "doedesk-access.log"), "utf8");
   const entries = log.trim().split("\n").map((line) => JSON.parse(line));
   const uris = entries.map((entry) => entry.request.uri);
   const found = [...Object.entries(SECRETS), ["token", TOKEN], ["account", ACCOUNT], ["seeded email", "proxied@seeded.example"]].filter(([, value]) => log.includes(value)).map(([what]) => what);

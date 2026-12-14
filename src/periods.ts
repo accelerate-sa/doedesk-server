@@ -45,11 +45,12 @@ export const RATE_LIMIT_WINDOWS_KEPT = 2;
  * The figure itself is `DAILY_RETENTION_DAYS` in usage.ts, where the roll-up lives.
  */
 
-/** Privacy Policy 4.5 and 11: "App usage data: 400 days", "then deleted automatically". */
-export const USAGE_DATA_DAYS = 400;
+/** Privacy Policy 4.5 and 11: "App usage data: 30 days", "then deleted automatically". */
+export const USAGE_DATA_DAYS = 30;
+export const AGGREGATE_DAYS = 400;
 
-/** Privacy Policy 4.6 and 11: "Error reports: 180 days", "then deleted automatically". */
-export const ERROR_REPORT_DAYS = 180;
+/** Privacy Policy 4.6 and 11: "Error reports: 14 days", "then deleted automatically". */
+export const ERROR_REPORT_DAYS = 14;
 
 /**
  * Privacy Policy 4.7 and 11: "Messages you send us: 12 months after the matter is closed."

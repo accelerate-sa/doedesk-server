@@ -7,6 +7,7 @@ import { ApiError, type Env, html, json, timingSafeEqual, toHex } from "./http.t
 import { mailCounts } from "./mail.ts";
 import { privacyViews } from "./privacy-views.ts";
 import { extension } from "./extension.ts";
+import { growthPage } from "./growth.ts";
 import { usageViews } from "./usage-views.ts";
 
 const COOKIE = "dd_admin";
@@ -106,6 +107,7 @@ export const adminDashboard = async (request: Request, env: Env, url: URL): Prom
       .all<{ received_at: string; raw: string }>();
     return json({ messages: rows.results });
   }
+  if (url.pathname === "/admin/growth" && request.method === "GET") return withNavBadges(env, html(await growthPage(env)));
   const view =
     (await usageViews(request, env, url)) ??
     (await privacyViews(request, env, url)) ??

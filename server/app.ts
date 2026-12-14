@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import worker from "../src/index.ts";
+import { isAzureLanguagePath } from "../src/azure-language.ts";
 import { isAzureAnalyzePath } from "../src/azure-di.ts";
 import { engineHealth } from "../src/engine.ts";
 import type { Env } from "../src/http.ts";
@@ -137,7 +138,11 @@ export interface App {
 
 export const createApp = (dependencies: AppDependencies): App => {
   const { config, geo, log } = dependencies;
-  const env = buildEnv(dependencies);
+  const lanes = ["Detection","OCR","Sealed"].map(name=>({name,active:0, samples:[] as number[],busy:[] as boolean[]}));
+  const env: Env = {...buildEnv(dependencies), serviceMetrics: () => lanes.map(({name,active,samples,busy}) => ({
+    name, active, requests:samples.length, busy:busy.filter(Boolean).length,
+    p95: samples.slice().sort((a,b)=>a-b)[Math.ceil(samples.length*0.95)-1] ?? 0,
+  }))};
   const started = Date.now();
   let active = 0;
   let draining = false;
@@ -245,19 +250,32 @@ export const createApp = (dependencies: AppDependencies): App => {
     // Each file being read is held in memory while the reader works. A bound keeps a burst of large
     // files from taking the machine's memory; past it the app is told to try again.
     const isReading = request.method === "POST" && (url.pathname === "/v1/ocr" || isAzureAnalyzePath(url.pathname));
-    if (isReading) {
-      if (reading >= config.readingAtOnce) {
+    const lane = request.method !== "POST" ? undefined : isReading ? lanes[1]
+      : url.pathname === "/v1/detect" || isAzureLanguagePath(url.pathname) ? lanes[0]
+      : url.pathname === "/v1/worker/chat/completions" ? lanes[2] : undefined;
+    if (!lane) return worker.fetch(passed,env);
+    const begin = performance.now();
+    lane.active++;
+    let status = 500;
+    const admitted = isReading && reading < config.readingAtOnce;
+    try {
+      if (isReading && !admitted) {
+        status = 503;
         return jsonResponse({ error: { code: "busy", message: "DoeDesk Cloud is reading other documents. Try again in a moment." } }, 503, {
           "retry-after": "5",
           "access-control-allow-origin": "*",
         });
       }
-      reading += 1;
-    }
-    try {
-      return await worker.fetch(passed, env);
+      if (admitted) reading += 1;
+      const answer = await worker.fetch(passed, env);
+      status = answer.status;
+      return answer;
     } finally {
-      if (isReading) reading -= 1;
+      if (admitted) reading -= 1;
+      lane.active--;
+      lane.samples.push(Math.round(performance.now()-begin));
+      lane.busy.push(status===429 || status===503);
+      if (lane.samples.length>256) {lane.samples.shift();lane.busy.shift();}
     }
   };
 

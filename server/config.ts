@@ -76,6 +76,8 @@ const PASSED_TO_HANDLERS = [
   "MAINTENANCE",
   "CONFIRM_ORIGIN",
   "MAIL_INGEST_KEY",
+  "SITE_COUNTS_KEY",
+  "MONTHLY_HOST_USD",
   // Read by the Worker's mail handler only. Passed so the test double for that handler behaves the same.
   "MAIL_FORWARD_TO",
 ] as const;
@@ -153,6 +155,8 @@ export const readConfig = (source: Readonly<Record<string, string | undefined>>)
   if (vars.LANGUAGE_URL !== undefined && !/^https?:\/\//.test(vars.LANGUAGE_URL)) {
     problems.push("LANGUAGE_URL must start with http:// or https://");
   }
+  if (get("SITE_COUNTS_KEY") && get("SITE_COUNTS_KEY").length < 32) problems.push("SITE_COUNTS_KEY must be at least 32 characters");
+  if (get("MONTHLY_HOST_USD") && priceSetting(get("MONTHLY_HOST_USD")) === undefined) problems.push("MONTHLY_HOST_USD must be a price");
   for (const name of PRICE_SETTINGS) {
     if (vars[name] !== undefined && priceSetting(vars[name]) === undefined) problems.push(`${name} must be a number of US dollars, such as 1.25`);
   }

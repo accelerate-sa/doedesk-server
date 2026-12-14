@@ -74,6 +74,8 @@ states("ACCOUNT_UNUSED_MONTHS", `after ${periods.ACCOUNT_UNUSED_MONTHS} months o
 states("SIGN_IN_ATTEMPT_DAYS_AFTER_EXPIRY", `| Sign-in attempts | ${periods.SIGN_IN_ATTEMPT_DAYS_AFTER_EXPIRY} day${periods.SIGN_IN_ATTEMPT_DAYS_AFTER_EXPIRY === 1 ? "" : "s"} after expiry |`);
 states("USAGE_DATA_DAYS", `| App usage data | ${periods.USAGE_DATA_DAYS} days |`);
 states("ERROR_REPORT_DAYS", `| Error reports | ${periods.ERROR_REPORT_DAYS} days |`);
+states("ERROR_REPORT_DAYS", `| Detailed diagnostics | ${periods.ERROR_REPORT_DAYS} days |`);
+states("AGGREGATE_DAYS", `| Aggregate product milestones | ${periods.AGGREGATE_DAYS} days |`);
 states("CONTACT_MAIL_MONTHS_AFTER_CLOSED", `| Support & rights emails | ${periods.CONTACT_MAIL_MONTHS_AFTER_CLOSED} months after closure`);
 states("DAILY_RETENTION_DAYS", `Daily counts: ${DAILY_RETENTION_DAYS} days`);
 

@@ -27,7 +27,7 @@
 #   power.sh install  <health URL> <ssh host> <instance OCID>   two launchd jobs on this Mac
 #   power.sh uninstall                                          removes them
 #
-# State and log: $DOEDESK_POWER_STATE (default ~/.local/state/doedesk-power). A RESET or a failed
+# State and log: $DOEDESK_POWER_STATE (on macOS: ~/Library/Application Support/DoeDeskPower/state). A RESET or a failed
 # reboot is also shown as a macOS notification, and DOEDESK_POWER_NOTIFY, if set, is run with the
 # message as its one argument (an email or a chat hook).
 #
@@ -35,7 +35,11 @@
 # actions) and `read instances`. Nothing else is called.
 set -uo pipefail
 
-state="${DOEDESK_POWER_STATE:-$HOME/.local/state/doedesk-power}"
+# launchd can fail before the script starts (EX_CONFIG) if ~/.local is on an external volume.
+home_bin="$HOME/Library/Application Support/DoeDeskPower"
+default_state="$HOME/.local/state/doedesk-power"
+if [ "$(uname)" = Darwin ]; then default_state="$home_bin/state"; fi
+state="${DOEDESK_POWER_STATE:-$default_state}"
 mkdir -p "$state"
 log() { local line; line="$(date -u +%FT%TZ) $*"; echo "$line"; echo "$line" >> "$state/power.log"; }
 notify() {
@@ -140,13 +144,13 @@ case "${1:-}" in
     [ $# -eq 4 ] || usage
     url="$2"; host="$3"; instance="$4"
     [ "$(uname)" = "Darwin" ] || { echo "install: launchd is macOS; elsewhere run 'watchdog' every minute and 'reboot --if-needed --window 01-03' every 30 minutes from cron" >&2; exit 2; }
-    home_bin="$HOME/.local/share/doedesk-power"; mkdir -p "$home_bin" "$HOME/Library/LaunchAgents"
+    mkdir -p "$home_bin" "$HOME/Library/LaunchAgents"
     # A copy, so that checking out another branch of the repository does not change what runs.
-    install -m 0755 "$0" "$home_bin/power.sh"
+    install -m 0755 "$0" "$home_bin/power.sh" || exit 1
     path="$(dirname "$(command -v oci)"):/usr/bin:/bin:/usr/sbin:/sbin"
     plist() { # label, interval seconds, arguments...
       local label="$1" interval="$2"; shift 2
-      local args=""; for a in "$home_bin/power.sh" "$@"; do args="$args<string>$a</string>"; done
+      local args=""; for a in /bin/bash "$home_bin/power.sh" "$@"; do args="$args<string>$a</string>"; done
       cat > "$HOME/Library/LaunchAgents/$label.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -160,7 +164,7 @@ case "${1:-}" in
 </dict></plist>
 PLIST
       launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
-      launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$label.plist"
+      launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$label.plist" || exit 1
     }
     plist com.doedesk.power-watchdog 60 watchdog "$url" "$host" "$instance"
     plist com.doedesk.power-reboot 1800 reboot "$host" "$instance" --if-needed --window 01-03

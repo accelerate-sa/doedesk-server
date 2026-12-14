@@ -40,11 +40,11 @@ export const LEGAL = {
     url: { en: `${SITE_ORIGIN}/terms`, ar: `${SITE_ORIGIN}/ar/terms` },
   },
   privacy: {
-    version: "1.6",
+    version: "1.7",
     required: "1.3",
-    published: ["1.1", "1.2", "1.3", "1.4", "1.5", "1.6"],
+    published: ["1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"],
     effective: "2026-12-14",
-    sha256: { en: "c637e877c7e239a92089fde1fdd795b3ead606bd945eb54b511b32a698aca495", ar: "703363878852193e36f4a268458b12f2a9f7a6e5bf09bbb2b6105e6a703679fb" },
+    sha256: { en: "8c6d2eef71b13870b88b10ecf8bdda75562acd4c49a607efcfb28705db73930f", ar: "1c4e02fab8b11ce4a1e9c01c5c34ad1a332e8455889e298dc04c1bcdf52a0df2" },
     url: { en: `${SITE_ORIGIN}/privacy`, ar: `${SITE_ORIGIN}/ar/privacy` },
   },
 } as const satisfies Record<"terms" | "privacy", PublishedDocument>;

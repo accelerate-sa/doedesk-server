@@ -219,6 +219,7 @@ interface UserRow {
   readonly field: string | null;
   readonly field_other: string | null;
   readonly workplace: string | null;
+  readonly discovery: string | null;
   readonly profile_at: string | null;
   readonly last_active_at: string | null;
   readonly region: string;
@@ -232,7 +233,7 @@ interface UserRow {
  */
 export const exportAccount = async (env: Env, accountId: string, currentTokenHash: string | null = null) => {
   const user = await env.DB.prepare(
-    "SELECT id, email, phone, created_at, country, signup_method, field, field_other, workplace, profile_at, last_active_at, region, region_updated_at FROM users WHERE id = ?",
+    "SELECT id, email, phone, created_at, country, signup_method, field, field_other, workplace, discovery, profile_at, last_active_at, region, region_updated_at FROM users WHERE id = ?",
   )
     .bind(accountId)
     .first<UserRow>();
@@ -285,6 +286,7 @@ export const exportAccount = async (env: Env, accountId: string, currentTokenHas
       field: user.field,
       fieldOther: user.field_other,
       workplace: user.workplace,
+      discovery: user.discovery,
       answeredAt: user.profile_at,
     },
     termsAcceptance: { status: await acceptanceStatus(env, accountId), history: rows(acceptances) },

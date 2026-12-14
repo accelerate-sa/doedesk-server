@@ -40,6 +40,18 @@ and no fallback; when the engine is down, detection and reading fail.
 | `ENGINE_PRICE_PER_1000_UNITS` | Optional. What the engine costs, in US dollars, per 1,000 engine units (the units of work the engine reports for each detection call). For the owner's dashboard only | The operator's own figure |
 | `ENGINE_PRICE_PER_1000_PAGES` | Optional. The same per 1,000 pages read | As above |
 
+### Growth dashboard (optional)
+
+Set `MONTHLY_HOST_USD` to the fixed monthly cost in US dollars. The estimate adds this to
+metered usage so far this month. Use explicit zeroes for included services; a missing price
+is not a free service.
+
+Site counters are disabled without `SITE_COUNTS_KEY`. After reviewing and publishing the
+privacy notice and applying the migration, set a dedicated random secret (at least 32 characters)
+in the API environment, then the same secret on the site Worker. Never reuse the admin key.
+Remove the Worker secret first to stop counting. Page requests and redirects do not identify
+unique visitors or confirm installation.
+
 ### A layer beside the service (optional)
 
 The service looks for a folder named `enterprise` beside `server/` and `src/` when it starts, and

@@ -8,6 +8,7 @@
  * The rules are `legal/consent-spec.md` section 11 and Privacy Policy 4.5.
  */
 import { ApiError, type Env, json, nowIso, placeOf, rateLimit, readJson, text } from "./http.ts";
+import { productEvent } from "./product-event.ts";
 import { usageDataRule } from "./regions.ts";
 
 /** The app's public ingest key. It marks a batch as coming from a DoeDesk build; it is not a secret. */
@@ -163,7 +164,7 @@ export const ingestBatch = async (request: Request, env: Env): Promise<Response>
     const sent =
       item.properties !== null && typeof item.properties === "object" ? (item.properties as Record<string, unknown>) : {};
     const parsed = typeof item.timestamp === "string" ? Date.parse(item.timestamp) : Number.NaN;
-    const at = Number.isNaN(parsed) ? receivedAt : new Date(parsed).toISOString();
+    const at = Number.isNaN(parsed) || parsed > Date.parse(receivedAt) ? receivedAt : new Date(parsed).toISOString();
     // Agent feedback is intentionally sent anonymously without installId or consent stamp, and
     // is explicitly enabled by the user in Settings > Labs. Store in its own table so usage events
     // keep their installation-identifier invariants.
@@ -176,10 +177,17 @@ export const ingestBatch = async (request: Request, env: Env): Promise<Response>
     if (installation === null) continue;
     const consent = consentOf(sent.consent ?? item.consent);
     if (consentNeeded && consent === null) continue;
-    const properties: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(sent)) if (!PROPERTIES_NOT_STORED.has(key)) properties[key] = value;
-    if (consent === null) delete properties.consent;
-    else properties.consent = consent;
+    const stamp = consentOf(sent.detailConsent);
+    const detailed = event === "provider.turn.completed" && stamp?.wordingId === "diagnostics-2026-12" && stamp.at <= at;
+    const properties = productEvent(event, sent, detailed);
+    if (properties === null) continue;
+    properties.installId = installation;
+    if (consent) properties.consent = consent;
+    if (detailed) properties.detailConsent = stamp;
+    if (typeof sent.platform === "string" && ["darwin","win32","linux","android"].includes(sent.platform)) properties.platform = sent.platform;
+    if (typeof sent.surface === "string" && ["web","desktop","mobile"].includes(sent.surface)) properties.surface = sent.surface;
+    const version = sent.t3CodeVersion ?? sent.appVersion;
+    if (typeof version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,6}(?:-(?:beta|rc|alpha|nightly)(?:\.\d{1,8})?)?$/.test(version)) properties.t3CodeVersion = version;
     const serialized = JSON.stringify(properties);
     if (serialized.length > MAX_PROPERTIES_BYTES) continue;
     statements.push(
@@ -258,6 +266,9 @@ export const ingestCrash = async (request: Request, env: Env): Promise<Response>
   const place = placeOf(request, env);
   await rateLimit(env, `crash:${place.ip}`, 3600, 60, "Too many reports.");
   const body = await readJson(request);
+  if (consentOf(body.detailConsent)?.wordingId !== "diagnostics-2026-12") {
+    throw new ApiError(400, "invalid_request", "Explicit diagnostic consent required.");
+  }
   const message = text(body.message, 2_000);
   if (message === null) throw new ApiError(400, "invalid_request", "Send a message.");
   const receivedAt = nowIso();
