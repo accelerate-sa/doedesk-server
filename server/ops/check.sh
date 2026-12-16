@@ -40,6 +40,11 @@ else
   if [ -n "$age_days" ] && [ "$age_days" -gt 60 ]; then problems+=("the country file is $age_days days old: the monthly update is not working"); fi
   # The engine on this machine, asked by the API on every health request.
   [ "$(field engineReady)" != "False" ] || problems+=("detection and reading are not available: $(field engineState). Look at: curl -s http://127.0.0.1:8080/v1/health")
+  for lane in detection ocr; do
+    if [ "$(field "capacity.$lane.pressured")" = "True" ]; then
+      problems+=("$lane under pressure: check completion latency and busy responses in /admin/growth")
+    fi
+  done
   [ "$(field frozen)" = "False" ] || problems+=("the API is frozen (MAINTENANCE=freeze): nothing is being written")
   night="$(field nightly.day)"; outcome="$(field nightly.outcome)"
   yesterday="$(date -u -d 'yesterday' +%F 2>/dev/null || date -u -v-1d +%F)"

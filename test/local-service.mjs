@@ -92,6 +92,7 @@ export const startEngineStub = async () => {
       if (request.method === "POST" && request.url === "/v1/detect") {
         const { texts } = JSON.parse(body.toString("utf8"));
         seen.detect.push(texts);
+        if (seen.holdDetection) await seen.holdDetection();
         const has = (marker) => texts.some((text) => text.includes(marker));
         if (has("[[engine-down]]")) return send(500, { error: { message: "stub engine down" } });
         if (has("[[used-then-failed]]")) return send(502, { error: { code: "detector_failed", message: "half done" } }, { "x-doedesk-engine-units": "3" });

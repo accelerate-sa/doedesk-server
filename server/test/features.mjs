@@ -263,6 +263,92 @@ const rawMail = (to, subject) =>
 }
 
 // =====================================================================================================
+// The app and account keys share the same physical engines, including between submission and polling.
+if (ON_SERVER) {
+  const key = crypto.randomUUID();
+  const seedSql = userSql("alpha") + userSql("beta") + userSql("gamma") +
+    `INSERT INTO ocr_api_keys (key_hash,key_prefix,user_id,name,created_at)
+     VALUES ('${sha256Hex(key)}','fixture','${id("alpha")}','fixture','${NOW.toISOString()}');`;
+  const vars = {
+    DOEDESK_OCR_JOBS: "2", DOEDESK_OCR_PER_ACCOUNT: "1", DOEDESK_SIGNUP_LIMIT: "4",
+    DOEDESK_DETECT_PER_ACCOUNT: "1",
+  };
+  const service = await startLocalService({ seedSql, vars });
+  const document = { raw: Buffer.from("pages=1"), headers: { "content-type": "image/png" } };
+  const native = "/documentintelligence/documentModels/prebuilt-read%3Aanalyze?api-version=2024-11-30";
+  const nativeHeaders = { ...document.headers, "ocp-apim-subscription-key": key };
+  try {
+    const call = client(service.base);
+    const submit = (name) => call("POST", "/v1/ocr/?async=1", { ...document, token: token(name) });
+    const a = await submit("alpha");
+    const denied = await call("POST", native, { ...document, headers: nativeHeaders });
+    const b = await submit("beta");
+    const overflow = await submit("gamma");
+    same("capacity: app and key share account and global caps, no refused document reaches OCR",
+      [a.status, denied.status, denied.headers.get("retry-after"), b.status, overflow.status, service.engine.seen.azure.length],
+      [202, 503, "5", 202, 503, 2]);
+    const health = async (get) => (await get("GET", "/internal/health")).json.capacity;
+    const before = await health(call);
+    same("capacity: 202 is not a completed scan", [before.ocr.awaitingResult, before.ocr.completed, before.ocr.busy], [2, 0, 2]);
+    const path = new URL(a.headers.get("operation-location")).pathname;
+    const poll = (name) => call("GET", path, { token: token(name) });
+    same("capacity: foreign and running polls cannot free a slot; detection is independent",
+      [(await poll("beta")).status, (await poll("alpha")).status, (await submit("gamma")).status,
+       (await call("POST", "/v1/detect", { token: token("alpha"), body: { texts: ["test"] } })).status],
+      [404, 202, 503, 200]);
+    await poll("alpha");
+    await poll("alpha");
+    const accepted = await call("POST", native, { ...document, headers: nativeHeaders });
+    const after = await health(call);
+    same("capacity: repeated terminal polls count once and allow another submission",
+      [after.ocr.completed, after.ocr.smallCompleted, after.ocr.active, accepted.status, after.detection.completed], [1, 1, 2, 202, 1]);
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    service.engine.seen.holdDetection = () => { entered.resolve(); return release.promise; };
+    const held = call("POST", "/v1/detect", { token: token("alpha"), body: { texts: ["held"] } });
+    try {
+      await Promise.race([entered.promise, held.then(() => { throw new Error("Detection did not reach the engine"); })]);
+      const language = await call("POST", "/language/%3Aanalyze-text", {
+        headers: { "ocp-apim-subscription-key": key },
+        body: { kind: "PiiEntityRecognition", analysisInput: { documents: [{ id: "1", text: "test" }] } },
+      });
+      same("capacity: native and desktop detection share the limit and reject before forwarding",
+        [language.status, language.headers.get("retry-after"), service.engine.seen.language.length], [503, "2", 0]);
+    } finally {
+      release.resolve();
+      await held;
+    }
+    const report = await call("GET", "/admin/growth", { headers: { authorization: "Bearer " + service.adminKey } });
+    expect("capacity: operator sees the readings, not job or account identifiers",
+      report.text.includes("Processing capacity") && report.text.includes("Scans awaiting a result: 2") &&
+      !report.text.includes(id("alpha")) && !report.text.includes(a.json.id) &&
+      !(await call("GET", "/v1/health")).text.includes("capacity"));
+    const signIn = async (phone) => {
+      const started = await call("POST", "/v1/auth/phone/start", { headers: { "x-test-country": "SA" }, body: { phone } });
+      const result = await call("POST", "/v1/auth/phone/verify", { body: { requestId: started.json.requestId, code: started.json.testCode } });
+      return result.json.error?.code ?? result.status;
+    };
+    same("capacity: two signups racing for one place create only one account",
+      (await Promise.all(["0500000011", "0500000012"].map(signIn))).sort(), [200, "signup_full"]);
+    expect("capacity: new-account pause leaves existing accounts usable", (await health(call)).signupFull &&
+      (await call("GET", "/v1/me", { token: token("alpha") })).status === 200);
+
+    await service.end();
+    const restarted = await startLocalService({ folder: service.folder, engine: service.engine, vars });
+    try {
+      const get = client(restarted.base);
+      const resultPath = new URL(accepted.headers.get("operation-location")).pathname;
+      const blocked = await get("POST", "/v1/ocr", { ...document, token: token("gamma") });
+      await get("GET", resultPath, { headers: nativeHeaders });
+      await get("GET", resultPath, { headers: nativeHeaders });
+      const resumed = await get("POST", "/v1/ocr", { ...document, token: token("gamma") });
+      const restored = await health(get);
+      same("capacity: pending jobs survive restart; native terminal poll frees space for synchronous OCR",
+        [blocked.status, resumed.status, restored.ocr.active, restored.ocr.completed], [503, 200, 1, 2]);
+    } finally { await restarted.end(); }
+  } finally { await service.stop(); }
+}
+
 // The server only
 if (ON_SERVER) {
   const folder = mkdtempSync(join(tmpdir(), "doedesk-features-"));

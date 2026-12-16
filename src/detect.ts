@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Accelerate Technology Establishment
 import { extension } from "./extension.ts";
+import { admitted } from "./capacity.ts";
 import { requireAccepted } from "./acceptance.ts";
 import { authenticate } from "./accounts.ts";
 import { engineDetect, EngineError, type EngineKind } from "./engine.ts";
@@ -50,30 +51,32 @@ export const detect = async (request: Request, env: Env): Promise<Response> => {
   const pending = (texts as ReadonlyArray<string>).flatMap((text, index) =>
     text.trim().length > 0 ? [{ text, index }] : [],
   );
-  let units = 0;
-  if (pending.length > 0) {
-    try {
-      const answer = await engineDetect(
-        env,
-        pending.map((item) => item.text),
-      );
-      units = answer.units;
-      pending.forEach((item, position) => {
-        results[item.index] = answer.results[position] ?? { entities: [] };
-      });
-    } catch (cause) {
-      // A failed call may still have used some of the engine's work; the engine says how much, and
-      // the meter counts it.
-      await meterQuietly(env, who, { detect_failed: 1, detect_records: cause instanceof EngineError ? cause.units : 0 });
-      throw cause;
+  return admitted(env.capacity?.detection, account.userId, characters, async () => {
+    let units = 0;
+    if (pending.length > 0) {
+      try {
+        const answer = await engineDetect(
+          env,
+          pending.map((item) => item.text),
+        );
+        units = answer.units;
+        pending.forEach((item, position) => {
+          results[item.index] = answer.results[position] ?? { entities: [] };
+        });
+      } catch (cause) {
+        // A failed call may still have used some of the engine's work; the engine says how much, and
+        // the meter counts it.
+        await meterQuietly(env, who, { detect_failed: 1, detect_records: cause instanceof EngineError ? cause.units : 0 });
+        throw cause;
+      }
     }
-  }
-  await meter(env, who, {
-    detect_requests: 1,
-    detect_texts: texts.length,
-    detect_characters: characters,
-    detect_records: units,
-    detect_entities: results.reduce((total, result) => total + result.entities.length, 0),
+    await meter(env, who, {
+      detect_requests: 1,
+      detect_texts: texts.length,
+      detect_characters: characters,
+      detect_records: units,
+      detect_entities: results.reduce((total, result) => total + result.entities.length, 0),
+    });
+    return json({ results });
   });
-  return json({ results });
 };

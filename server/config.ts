@@ -10,6 +10,7 @@
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { Limits } from "../src/capacity.ts";
 import { PRICE_SETTINGS, priceSetting } from "../src/cost.ts";
 import { WORKER_SETTING_NAMES, workerSettingProblems } from "../src/worker-regions.ts";
 import type { SmtpSettings } from "./smtp.ts";
@@ -41,6 +42,9 @@ export interface ServerConfig {
   readonly forwardSecret: string;
   readonly maxBodyBytes: number;
   readonly readingAtOnce: number;
+  readonly detectionLimits: Limits;
+  readonly ocrLimits: Limits;
+  readonly signupLimit?: number;
   readonly shutdownSeconds: number;
   readonly testHooks: boolean;
   readonly smtp: SmtpSettings | null;
@@ -208,6 +212,16 @@ export const readConfig = (source: Readonly<Record<string, string | undefined>>)
     // A document may be 20 MB; base64Source needs four thirds of that, plus JSON around it.
     maxBodyBytes: number("DOEDESK_MAX_BODY_BYTES", 28 * 1024 * 1024, 1024, 1024 * 1024 * 1024),
     readingAtOnce: number("DOEDESK_READING_AT_ONCE", 4, 1, 64),
+    detectionLimits: {
+      jobs: number("DOEDESK_DETECT_JOBS", 4, 1, 128),
+      perAccount: number("DOEDESK_DETECT_PER_ACCOUNT", 2, 1, 128),
+      characters: number("DOEDESK_DETECT_CHARACTERS_IN_FLIGHT", 12_000, 1, 10_000_000),
+    },
+    ocrLimits: {
+      jobs: number("DOEDESK_OCR_JOBS", 3, 1, 64),
+      perAccount: number("DOEDESK_OCR_PER_ACCOUNT", 2, 1, 64),
+    },
+    signupLimit: get("DOEDESK_SIGNUP_LIMIT") === "" ? undefined : number("DOEDESK_SIGNUP_LIMIT", 0, 0, 1_000_000_000),
     shutdownSeconds: number("DOEDESK_SHUTDOWN_SECONDS", 130, 1, 600),
     testHooks,
     smtp,

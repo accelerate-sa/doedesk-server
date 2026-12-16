@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Accelerate Technology Establishment
+import type { Capacity } from "./capacity.ts";
 import type { WorkerRegionEnv } from "./worker-regions.ts";
 
 /**
@@ -105,6 +106,8 @@ export interface Env extends WorkerRegionEnv {
   readonly MAIL_INGEST_KEY?: string;
   readonly SITE_COUNTS_KEY?: string;
   readonly MONTHLY_HOST_USD?: string;
+  readonly capacity?: Capacity;
+  readonly signupLimit?: number;
   readonly serviceMetrics?: () => ReadonlyArray<{name:string; active:number; requests:number; busy:number; p95:number}>;
   /** Cloudflare Turnstile widget keys and protected phone number for public legal pages. */
   readonly TURNSTILE_SITE_KEY?: string;

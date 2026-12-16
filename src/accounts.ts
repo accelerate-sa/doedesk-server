@@ -90,6 +90,8 @@ export const publicAccount = (account: Account) => ({
   regionUpdatedAt: account.regionUpdatedAt,
 });
 
+const SIGNUP_FULL_MESSAGE = "DoeDesk Cloud is at capacity for new accounts. Existing accounts can still sign in.";
+
 /**
  * The account for a verified number or address, made now if there is none. `refuseNew`, when given,
  * is raised instead of making one: an existing account is still found and signed in.
@@ -107,17 +109,23 @@ export const findOrCreateUser = async (
   if (existing !== null) return { account: accountOf(existing), created: false };
   if (refuseNew !== null) throw refuseNew;
   const id = crypto.randomUUID();
+  // Check the cap in the insert itself: simultaneous confirmations can race for the last place.
+  const limit = env.signupLimit;
+  const guard = limit === undefined ? "" : "WHERE (SELECT COUNT(*) FROM users) < ? ";
   await env.DB.prepare(
-    `INSERT INTO users (id, ${column}, created_at, country, signup_method, region) VALUES (?, ?, ?, ?, ?, ?) ` +
+    `INSERT INTO users (id, ${column}, created_at, country, signup_method, region) SELECT ?, ?, ?, ?, ?, ? ${guard}` +
       `ON CONFLICT (${column}) DO NOTHING`,
   )
     // The region is guessed here, once. No later sign-in changes it; only the person does.
-    .bind(id, identifier.value, nowIso(), country, identifier.kind, defaultAccountRegion(identifier.kind, country))
+    .bind(id, identifier.value, nowIso(), country, identifier.kind, defaultAccountRegion(identifier.kind, country), ...(limit === undefined ? [] : [limit]))
     .run();
   // Two sign-ins for a new identifier can race; whichever row won is the account.
   const row = await env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE ${column} = ?`)
     .bind(identifier.value)
     .first<UserRow>();
+  if (row === null && limit !== undefined) {
+    throw new ApiError(503, "signup_full", SIGNUP_FULL_MESSAGE, { retryAfterSeconds: 3600 });
+  }
   if (row === null) throw new ApiError(500, "internal", "The account could not be created.");
   return { account: accountOf(row), created: row.id === id };
 };

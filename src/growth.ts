@@ -22,6 +22,27 @@ type Cohort = {
   d30Base: number;
 };
 
+function capacityPanel(env: Env) {
+  if (!env.capacity) return "";
+  const detection = env.capacity.detection.snapshot();
+  const ocr = env.capacity.ocr.snapshot();
+  const duration = (ms: number | null) => ms === null ? "—" : ms + " ms";
+  const row = (label: string, m: typeof ocr) =>
+    `<tr><th>${label}${m.stalled ? " · stalled" : m.pressured ? " · under pressure" : ""}</th>
+    <td>${m.active} / ${m.limit}</td><td>${m.active ? m.oldestSeconds + " s" : "—"}</td>
+    <td>${m.completed}</td><td>${duration(m.p95Ms)}</td><td>${duration(m.smallP95Ms)} (${m.smallCompleted})</td>
+    <td>${m.busy}</td><td>${m.timeouts}</td><td>${m.failed}</td><td>${m.expired}</td></tr>`;
+  return `<section class="card full"><h2>Processing capacity · last 15 minutes</h2>
+    Scans awaiting a result: ${ocr.awaitingResult}.
+    Detection: ${number(detection.characters ?? 0)} / ${number(detection.characterBudget ?? 0)} characters in flight.
+    <div class="scroll"><table><thead><tr><th>Service</th><th>Active / limit</th><th>Oldest</th>
+    <th>Completed</th><th>p95</th><th>Small p95 (n)</th><th>Busy</th><th>Timeout</th><th>Failed</th><th>Expired</th></tr></thead>
+    <tbody>${row("Detection", detection)}${row("OCR", ocr)}</tbody></table></div>
+    Latest 512 outcomes per service since restart. Times cover successful jobs through the first observed result, including polling delay.
+    Small means up to 500 characters or one page. Per account: ${detection.perAccount} detection and ${ocr.perAccount} OCR jobs.
+    ${env.signupLimit === undefined ? "No account cap." : "New accounts pause at " + number(env.signupLimit) + " accounts."}</section>`;
+}
+
 export async function growthPage(env: Env) {
   const db = env.DB;
   const today = dayOf(0),
@@ -243,9 +264,10 @@ export async function growthPage(env: Env) {
       )
       .join("")}</tbody></table></div>
     Free to paid: unavailable until billing records exist. Organization membership is not a payment.</section>
+    ${capacityPanel(env)}
     ${
       ops.length
-        ? `<section class="card full"><h2>Processing · at page load</h2>API handlers, not container CPU. Last 256 responses per route since restart. Async submission time excludes processing after acceptance.
+        ? `<section class="card full"><h2>HTTP requests · at page load</h2>API handlers, not container CPU. Last 256 responses per route since restart. Async submission time excludes processing after acceptance.
       <div class="scroll"><table><thead><tr><th>Route</th><th>In flight</th><th>Responses</th><th>429 / 503</th><th>p95</th></tr></thead><tbody>
       ${ops.map((m) => `<tr><th>${escapeHtml(m.name)}</th><td>${m.active}</td><td>${m.requests}</td><td>${m.busy}</td><td>${m.requests ? m.p95 + " ms" : "—"}</td></tr>`).join("")}</tbody></table></div></section>`
         : ""

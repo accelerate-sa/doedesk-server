@@ -59,7 +59,7 @@ const main = async (): Promise<void> => {
   const geo = openGeo(config.geoFile, { maxAgeDays: config.geoMaxAgeDays, log });
   if (geo.status().state !== "ok") log(`country_lookup_${geo.status().state}: every request counts as "country not known"`);
 
-  const app = createApp({ config, database: createDatabase(driver), geo, runtime, lastNightly: () => jobs.last("nightly"), log });
+  const app = await createApp({ config, database: createDatabase(driver), geo, runtime, lastNightly: () => jobs.last("nightly"), log });
   const server = await runtime.serve({ hostname: config.host, port: config.port, maxBodyBytes: config.maxBodyBytes, fetch: app.fetch });
   log(`listening ${config.host}:${server.port} stage=${config.stage} runtime=${runtime.name}-${runtime.version} engine=local`);
 

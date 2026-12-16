@@ -217,7 +217,13 @@ server refuses to start in the `production` stage if it is set.
 
 | Setting | Default | What it is |
 | --- | --- | --- |
-| `DOEDESK_READING_AT_ONCE` | `4` | Documents read at the same time. One more is told to try again in a moment |
+| `DOEDESK_READING_AT_ONCE` | `4` | Concurrent upload handlers before authentication and buffering. Separate from outstanding OCR jobs |
+| `DOEDESK_OCR_JOBS` | `3` | Synchronous reads and pending async operations combined (1–64) |
+| `DOEDESK_OCR_PER_ACCOUNT` | `2` | Maximum OCR jobs per account across sessions and keys (1–64) |
+| `DOEDESK_DETECT_JOBS` | `4` | Simultaneous detection requests reaching the engine (1–128) |
+| `DOEDESK_DETECT_PER_ACCOUNT` | `2` | Maximum detection jobs per account across sessions and keys (1–128) |
+| `DOEDESK_DETECT_CHARACTERS_IN_FLIGHT` | `12000` | Shared text budget in UTF-16 code units (1–10,000,000). One otherwise valid larger request can run alone |
+| `DOEDESK_SIGNUP_LIMIT` | unset | Pause creation at this many accounts (all users, including tests); 0 pauses immediately. Existing users can sign in. Unset to remove the cap |
 | `DOEDESK_SHUTDOWN_SECONDS` | `130` | How long a stop waits for requests in flight |
 | `DOEDESK_GEO_MAX_AGE_DAYS` | `100` | A country file older than this is not used: every caller's country is "not known" |
 | `DOEDESK_TRUSTED_PROXIES` | none | Addresses or blocks, besides this machine itself, whose `X-Forwarded-For` is believed |

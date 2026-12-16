@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Accelerate Technology Establishment
 import { extension } from "./extension.ts";
+import { admitted } from "./capacity.ts";
 import { requireAccepted } from "./acceptance.ts";
 import { authenticate } from "./accounts.ts";
 import { AZURE_ANALYZE_PATH, AZURE_RESULT_PATH } from "./azure-di.ts";
@@ -105,6 +106,7 @@ const submitToDi = async (
   bytes: ArrayBuffer,
   contentType: string,
   withLayout: boolean,
+  job: { resultId?: string },
 ): Promise<Response> => {
   const who = { userId: account.userId, client: account.client };
   const pdf = isPdf(bytes, contentType);
@@ -151,6 +153,7 @@ const submitToDi = async (
     await meterQuietly(env, who, { ocr_failed: 1 });
     throw new ApiError(502, "reader_failed", "The document reader returned no valid operation location.");
   }
+  job.resultId = resultId;
   await env.DB.prepare("INSERT INTO ocr_operations (result_id, user_id, created_at, bytes, pdf) VALUES (?, ?, ?, ?, ?)")
     .bind(resultId, account.userId, nowIso(), bytes.byteLength, pdf ? 1 : 0)
     .run();
@@ -184,44 +187,47 @@ export const ocr = async (request: Request, env: Env, url = new URL(request.url)
       throw quotaExceeded();
     }
   }
-  const bytes = await request.arrayBuffer();
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_OCR_BYTES) {
-    if (bytes.byteLength > 0) await meterQuietly(env, who, { ocr_too_large: 1 });
-    throw new ApiError(413, "too_large", "Send one image or PDF of at most 20 MB.");
-  }
-  const contentType = request.headers.get("content-type")?.split(";", 1)[0]?.trim() || "application/octet-stream";
-  // `?layout=1` asks where each word is, for a caller that covers words in the image itself.
-  const withLayout = url.searchParams.get("layout") === "1";
-  // `?async=1` (or `Prefer: respond-async`) runs directly on the local Document Intelligence container
-  // so long multi-page PDFs never hit synchronous HTTP timeouts. Older callers keep 200 OK.
-  const wantsAsync =
-    url.searchParams.get("async") === "1" ||
-    (request.headers.get("prefer")?.toLowerCase().includes("respond-async") ?? false);
-  const base = diBase(env);
-  if (wantsAsync && base !== null && DI_SUPPORTED_TYPES.has(contentType.toLowerCase())) {
-    return submitToDi(request, env, url, base, account, bytes, contentType, withLayout);
-  }
-  let result: Awaited<ReturnType<typeof engineRead>>;
-  try {
-    result = await engineRead(env, bytes, contentType, withLayout);
-  } catch (cause) {
-    // Whether the reader bills a file it gave up on is not something its answer says, so a failed
-    // file adds no pages; the count of failures is what is kept.
-    await meterQuietly(env, who, { ocr_failed: 1 });
-    throw cause;
-  }
-  const pdf = isPdf(bytes, contentType);
-  await meter(env, who, {
-    ocr_files: 1,
-    ocr_pages: result.pages,
-    ocr_bytes: bytes.byteLength,
-    ocr_pdf_files: pdf ? 1 : 0,
-    ocr_pdf_pages: pdf ? result.pages : 0,
-    ocr_pdf_bytes: pdf ? bytes.byteLength : 0,
+  return admitted(env.capacity?.ocr, account.userId, 0, async (job) => {
+    const bytes = await request.arrayBuffer();
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_OCR_BYTES) {
+      if (bytes.byteLength > 0) await meterQuietly(env, who, { ocr_too_large: 1 });
+      throw new ApiError(413, "too_large", "Send one image or PDF of at most 20 MB.");
+    }
+    const contentType = request.headers.get("content-type")?.split(";", 1)[0]?.trim() || "application/octet-stream";
+    // `?layout=1` asks where each word is, for a caller that covers words in the image itself.
+    const withLayout = url.searchParams.get("layout") === "1";
+    // `?async=1` (or `Prefer: respond-async`) runs directly on the local Document Intelligence container
+    // so long multi-page PDFs never hit synchronous HTTP timeouts. Older callers keep 200 OK.
+    const wantsAsync =
+      url.searchParams.get("async") === "1" ||
+      (request.headers.get("prefer")?.toLowerCase().includes("respond-async") ?? false);
+    const base = diBase(env);
+    if (wantsAsync && base !== null && DI_SUPPORTED_TYPES.has(contentType.toLowerCase())) {
+      return submitToDi(request, env, url, base, account, bytes, contentType, withLayout, job);
+    }
+    let result: Awaited<ReturnType<typeof engineRead>>;
+    try {
+      result = await engineRead(env, bytes, contentType, withLayout);
+    } catch (cause) {
+      // Whether the reader bills a file it gave up on is not something its answer says, so a failed
+      // file adds no pages; the count of failures is what is kept.
+      await meterQuietly(env, who, { ocr_failed: 1 });
+      throw cause;
+    }
+    job.pages = result.pages;
+    const pdf = isPdf(bytes, contentType);
+    await meter(env, who, {
+      ocr_files: 1,
+      ocr_pages: result.pages,
+      ocr_bytes: bytes.byteLength,
+      ocr_pdf_files: pdf ? 1 : 0,
+      ocr_pdf_pages: pdf ? result.pages : 0,
+      ocr_pdf_bytes: pdf ? bytes.byteLength : 0,
+    });
+    // `layout` only when asked for and the engine gave one. A caller that needs it and does not get
+    // it must not show the image; the app then sends the image's masked text instead.
+    return json({ text: result.text, pages: result.pages, ...(withLayout && result.layout !== undefined ? { layout: result.layout } : {}) });
   });
-  // `layout` only when asked for and the engine gave one. A caller that needs it and does not get
-  // it must not show the image; the app then sends the image's masked text instead.
-  return json({ text: result.text, pages: result.pages, ...(withLayout && result.layout !== undefined ? { layout: result.layout } : {}) });
 };
 
 export const ocrOperation = async (request: Request, env: Env, url: URL, resultId: string): Promise<Response> => {
@@ -277,6 +283,7 @@ export const ocrOperation = async (request: Request, env: Env, url: URL, resultI
   }
   const who = { userId: account.userId, client: account.client };
   if (body?.status === "failed") {
+    env.capacity?.ocr.finishOcr(resultId, "failed");
     const claimed = await env.DB.prepare(
       "UPDATE ocr_operations SET metered_at = ? WHERE result_id = ? AND user_id = ? AND metered_at IS NULL",
     )
@@ -292,6 +299,7 @@ export const ocrOperation = async (request: Request, env: Env, url: URL, resultI
     throw new ApiError(502, "reader_failed", "The document reader returned an unexpected answer.");
   }
   const pages = Array.isArray(analyzeResult.pages) && analyzeResult.pages.length > 0 ? analyzeResult.pages.length : 1;
+  env.capacity?.ocr.finishOcr(resultId, "success", pages);
   const claimed = await env.DB.prepare(
     "UPDATE ocr_operations SET metered_at = ? WHERE result_id = ? AND user_id = ? AND metered_at IS NULL",
   )

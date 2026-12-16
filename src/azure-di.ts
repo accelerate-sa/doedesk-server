@@ -5,6 +5,7 @@
  * The document and every response pass between the caller and the local Microsoft container
  * unchanged. Only the operation-location origin is rewritten, and only counts are kept here.
  */
+import { admitted } from "./capacity.ts";
 import { requireAccepted } from "./acceptance.ts";
 import { authenticateOcrApiKey } from "./accounts.ts";
 import { ApiError, CORS_HEADERS, type Env, nowIso } from "./http.ts";
@@ -87,8 +88,11 @@ const passThrough = (response: Response, operationLocation?: string): Response =
 
 const forward = async (url: string, init?: RequestInit): Promise<Response> => {
   try {
-    return await fetch(url, init);
-  } catch {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(init?.method === "POST" ? 30_000 : 15_000) });
+  } catch (cause) {
+    if (cause instanceof Error && cause.name === "TimeoutError") {
+      throw new ApiError(504, "ServiceUnavailable", "The document reader took too long.");
+    }
     throw new ApiError(502, "ServiceUnavailable", "The local document reader could not be reached.");
   }
 };
@@ -96,43 +100,46 @@ const forward = async (url: string, init?: RequestInit): Promise<Response> => {
 export const azureAnalyze = async (request: Request, env: Env, url: URL): Promise<Response> => {
   const account = await authenticateOcrApiKey(request, env);
   await requireAccepted(env, account.userId);
-  const input = await documentInput(request);
-  const who = { userId: account.userId, client: "azure-di" };
-  let submitted: Response;
-  try {
-    submitted = await forward(endpoint(env, url), {
-      method: "POST",
-      headers: {
-        "content-type": request.headers.get("content-type") ?? "application/octet-stream",
-        accept: request.headers.get("accept") ?? "application/json",
-      },
-      body: input.body,
-    });
-  } catch (cause) {
-    await meterQuietly(env, who, { ocr_failed: 1 });
-    throw cause;
-  }
-  if (submitted.status !== 202) {
-    await meterQuietly(env, who, { ocr_failed: 1 });
-    return passThrough(submitted);
-  }
-  const location = submitted.headers.get("operation-location");
-  let publicLocation: URL | null = null;
-  try {
-    publicLocation = location === null ? null : new URL(location);
-  } catch {
-    // Answered below as an invalid reader response.
-  }
-  const resultId = publicLocation === null ? undefined : AZURE_RESULT_PATH.exec(publicLocation.pathname)?.[1];
-  if (location === null || publicLocation === null || resultId === undefined) {
-    await meterQuietly(env, who, { ocr_failed: 1 });
-    throw new ApiError(502, "ServiceUnavailable", "The document reader returned no valid operation location.");
-  }
-  await env.DB.prepare("INSERT INTO ocr_operations (result_id, user_id, created_at, bytes, pdf) VALUES (?, ?, ?, ?, ?)")
-    .bind(resultId, account.userId, nowIso(), input.bytes, input.pdf ? 1 : 0)
-    .run();
-  const operationLocation = `${publicOrigin(request, url)}${publicLocation.pathname}${publicLocation.search}`;
-  return passThrough(submitted, operationLocation);
+  return admitted(env.capacity?.ocr, account.userId, 0, async (job) => {
+    const input = await documentInput(request);
+    const who = { userId: account.userId, client: "azure-di" };
+    let submitted: Response;
+    try {
+      submitted = await forward(endpoint(env, url), {
+        method: "POST",
+        headers: {
+          "content-type": request.headers.get("content-type") ?? "application/octet-stream",
+          accept: request.headers.get("accept") ?? "application/json",
+        },
+        body: input.body,
+      });
+    } catch (cause) {
+      await meterQuietly(env, who, { ocr_failed: 1 });
+      throw cause;
+    }
+    if (submitted.status !== 202) {
+      await meterQuietly(env, who, { ocr_failed: 1 });
+      return passThrough(submitted);
+    }
+    const location = submitted.headers.get("operation-location");
+    let publicLocation: URL | null = null;
+    try {
+      publicLocation = location === null ? null : new URL(location);
+    } catch {
+      // Answered below as an invalid reader response.
+    }
+    const resultId = publicLocation === null ? undefined : AZURE_RESULT_PATH.exec(publicLocation.pathname)?.[1];
+    if (location === null || publicLocation === null || resultId === undefined) {
+      await meterQuietly(env, who, { ocr_failed: 1 });
+      throw new ApiError(502, "ServiceUnavailable", "The document reader returned no valid operation location.");
+    }
+    job.resultId = resultId;
+    await env.DB.prepare("INSERT INTO ocr_operations (result_id, user_id, created_at, bytes, pdf) VALUES (?, ?, ?, ?, ?)")
+      .bind(resultId, account.userId, nowIso(), input.bytes, input.pdf ? 1 : 0)
+      .run();
+    const operationLocation = `${publicOrigin(request, url)}${publicLocation.pathname}${publicLocation.search}`;
+    return passThrough(submitted, operationLocation);
+  });
 };
 
 export const azureAnalyzeResult = async (request: Request, env: Env, url: URL, resultId: string): Promise<Response> => {
@@ -152,6 +159,7 @@ export const azureAnalyzeResult = async (request: Request, env: Env, url: URL, r
   } | null;
   if (result?.status !== "succeeded" && result?.status !== "failed") return passThrough(response);
 
+  env.capacity?.ocr.finishOcr(resultId, result.status === "failed" ? "failed" : "success", result.analyzeResult?.pages?.length);
   const claimed = await env.DB.prepare("UPDATE ocr_operations SET metered_at = ? WHERE result_id = ? AND user_id = ? AND metered_at IS NULL")
     .bind(nowIso(), resultId, account.userId)
     .run();

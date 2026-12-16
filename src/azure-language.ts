@@ -5,6 +5,7 @@
  * Requests and responses pass between the caller and the local Microsoft PII container unchanged.
  * Only usage counts are kept here.
  */
+import { admitted } from "./capacity.ts";
 import { requireAccepted } from "./acceptance.ts";
 import { authenticateOcrApiKey } from "./accounts.ts";
 import { ApiError, CORS_HEADERS, type Env } from "./http.ts";
@@ -90,48 +91,54 @@ export const azureLanguageAnalyzeText = async (request: Request, env: Env, url: 
   const input = await languageInput(request);
   const who = { userId: account.userId, client: "azure-language" };
 
-  let upstream: Response;
-  try {
-    upstream = await fetch(endpoint(env, url), {
-      method: "POST",
-      headers: {
-        "content-type": request.headers.get("content-type") ?? "application/json",
-        accept: request.headers.get("accept") ?? "application/json",
-      },
-      body: input.body,
+  return admitted(env.capacity?.detection, account.userId, input.characters, async () => {
+    let upstream: Response;
+    try {
+      upstream = await fetch(endpoint(env, url), {
+        method: "POST",
+        headers: {
+          "content-type": request.headers.get("content-type") ?? "application/json",
+          accept: request.headers.get("accept") ?? "application/json",
+        },
+        body: input.body,
+        signal: AbortSignal.timeout(27_000),
+      });
+    } catch (cause) {
+      await meterQuietly(env, who, { detect_failed: 1 });
+      if (cause instanceof Error && cause.name === "TimeoutError") {
+        throw new ApiError(504, "ServiceUnavailable", "Checking the text took too long.");
+      }
+      throw new ApiError(502, "ServiceUnavailable", "The local language engine could not be reached.");
+    }
+
+    if (!upstream.ok) {
+      await meterQuietly(env, who, { detect_failed: 1 });
+      return passThrough(upstream);
+    }
+
+    const parsed = (await upstream.clone().json().catch(() => null)) as {
+      results?: {
+        documents?: ReadonlyArray<{ entities?: ReadonlyArray<unknown>; statistics?: { transactionsCount?: unknown } }>;
+        statistics?: { transactionsCount?: unknown };
+      };
+    } | null;
+
+    const docs = parsed?.results?.documents ?? [];
+    const entities = docs.reduce((total, doc) => total + (Array.isArray(doc.entities) ? doc.entities.length : 0), 0);
+    const reportedRecords =
+      countInt(parsed?.results?.statistics?.transactionsCount) ??
+      (docs.length > 0 && docs.every((doc) => countInt(doc.statistics?.transactionsCount) !== undefined)
+        ? docs.reduce((total, doc) => total + (countInt(doc.statistics?.transactionsCount) ?? 0), 0)
+        : undefined);
+
+    await meter(env, who, {
+      detect_requests: 1,
+      detect_texts: input.texts.length,
+      detect_characters: input.characters,
+      detect_records: reportedRecords ?? estimatedRecords(input.texts),
+      detect_entities: entities,
     });
-  } catch {
-    await meterQuietly(env, who, { detect_failed: 1 });
-    throw new ApiError(502, "ServiceUnavailable", "The local language engine could not be reached.");
-  }
 
-  if (!upstream.ok) {
-    await meterQuietly(env, who, { detect_failed: 1 });
     return passThrough(upstream);
-  }
-
-  const parsed = (await upstream.clone().json().catch(() => null)) as {
-    results?: {
-      documents?: ReadonlyArray<{ entities?: ReadonlyArray<unknown>; statistics?: { transactionsCount?: unknown } }>;
-      statistics?: { transactionsCount?: unknown };
-    };
-  } | null;
-
-  const docs = parsed?.results?.documents ?? [];
-  const entities = docs.reduce((total, doc) => total + (Array.isArray(doc.entities) ? doc.entities.length : 0), 0);
-  const reportedRecords =
-    countInt(parsed?.results?.statistics?.transactionsCount) ??
-    (docs.length > 0 && docs.every((doc) => countInt(doc.statistics?.transactionsCount) !== undefined)
-      ? docs.reduce((total, doc) => total + (countInt(doc.statistics?.transactionsCount) ?? 0), 0)
-      : undefined);
-
-  await meter(env, who, {
-    detect_requests: 1,
-    detect_texts: input.texts.length,
-    detect_characters: input.characters,
-    detect_records: reportedRecords ?? estimatedRecords(input.texts),
-    detect_entities: entities,
   });
-
-  return passThrough(upstream);
 };

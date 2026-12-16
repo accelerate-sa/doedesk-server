@@ -15,7 +15,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { engineDetect, EngineError } from "../../src/engine.ts";
-import type { Env } from "../../src/http.ts";
+import { ApiError, type Env } from "../../src/http.ts";
+import { ProcessingLane } from "../../src/capacity.ts";
 import { isReadOnlySql } from "../../src/maintenance.ts";
 import { defaultAccountRegion, EU_REGION_COUNTRIES } from "../../src/regions.ts";
 import { WorkerQueue } from "../../src/worker-queue.ts";
@@ -61,6 +62,51 @@ const CITY = [
   "2001:db8::,2001:db8::ffff,AS,SA,Riyadh,Riyadh,24.7,46.7",
   "2001:db8:1::,2001:db8:1:ffff:ffff:ffff:ffff:ffff,EU,FR,Paris,Paris,48.9,2.4",
 ].join("\n");
+
+{
+  let now = 0;
+  const detect = new ProcessingLane({ jobs: 3, perAccount: 1, characters: 500 }, () => now);
+  const ok = async () => new Response();
+  const refused = (account: string, size: number) =>
+    detect.run(account, size, ok).then(() => false, (e) => e instanceof ApiError && e.status === 503 && e.extra.retryAfterSeconds === 2);
+  const gate = Promise.withResolvers<Response>();
+  const first = detect.run("first", 400, () => gate.promise);
+  same("capacity: per-account and total characters are independent, another account can use spare capacity",
+    [await refused("first", 1), await refused("other", 101), (await detect.run("other", 100, ok)).status], [true, true, 200]);
+  now += 75;
+  gate.resolve(new Response());
+  await first;
+  await detect.run("first", 800, ok);
+  await detect.run("first", 100, async () => { throw new ApiError(504, "timeout", "test"); }).catch(() => {});
+  const stats = detect.snapshot();
+  same("capacity: large job can run alone; failed job releases its slot; only completions affect p95",
+    [stats.active, stats.completed, stats.smallCompleted, stats.p95Ms, stats.timeouts, stats.busy], [0, 3, 2, 75, 1, 2]);
+  for (let i = 0; i < 14; i++) await detect.run("another", 100, ok);
+  expect("capacity: enough samples to report overload", detect.snapshot().pressured);
+
+  const ocr = new ProcessingLane({ jobs: 1, perAccount: 1 }, () => now);
+  const submit = (id: string) => ocr.run("private-account", 0, async (job) => {
+    job.resultId = id;
+    return new Response(null, { status: 202 });
+  });
+  await submit("private-result");
+  now += 1200;
+  ocr.finishOcr("private-result", "success", 1);
+  ocr.finishOcr("private-result", "success", 1);
+  await submit("private-failure");
+  ocr.finishOcr("private-failure", "failed");
+  await submit("private-abandoned");
+  expect("capacity: no account or result IDs in the monitor", !JSON.stringify(ocr.snapshot()).includes("private"));
+  now += 120_000;
+  expect("capacity: a full lane without completions can also alert", ocr.snapshot().pressured);
+  now += 480_000;
+  ocr.finishOcr("private-abandoned", "success", 1);
+  const summary = ocr.snapshot();
+  same("capacity: elapsed time includes polling; terminal, repeated and abandoned operations settle once",
+    [summary.active, summary.smallP95Ms, summary.completed, summary.failed, summary.expired], [0, 1200, 1, 1, 1]);
+  now += 900_000;
+  same("capacity: idle windows forget old pressure", [detect.snapshot().pressured, ocr.snapshot().expired], [false, 0]);
+}
 
 try {
   const originalFetch = globalThis.fetch;
