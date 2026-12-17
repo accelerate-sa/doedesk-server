@@ -290,6 +290,18 @@ if (ON_SERVER) {
     const health = async (get) => (await get("GET", "/internal/health")).json.capacity;
     const before = await health(call);
     same("capacity: 202 is not a completed scan", [before.ocr.awaitingResult, before.ocr.completed, before.ocr.busy], [2, 0, 2]);
+    const reserve = (name, lane, characters, ticket, cancel) =>
+      call("POST", "/v1/processing", { token: token(name), body: { lane, characters, ticket, cancel } });
+    const queued = await reserve("gamma", "ocr", 0);
+    const d = await reserve("gamma", "detection", 4);
+    const use = () => call("POST", "/v1/detect", { token: token("gamma"), body: { texts: ["test"] },
+      headers: { "x-doedesk-ticket": d.json.ticket } });
+    same("capacity: independent lanes, one-use claims and private cancellation",
+      [queued.json.state, (await health(call)).ocr.waiting, service.engine.seen.azure.length,
+       (await reserve("beta", "ocr", 0, queued.json.ticket, true)).json.state,
+       (await reserve("gamma", "ocr", 0, queued.json.ticket, true)).json.state,
+       (await health(call)).ocr.waiting, d.json.state, (await use()).status, (await use()).status],
+      ["waiting", 1, 2, "expired", "cancelled", 0, "ready", 200, 503]);
     const path = new URL(a.headers.get("operation-location")).pathname;
     const poll = (name) => call("GET", path, { token: token(name) });
     same("capacity: foreign and running polls cannot free a slot; detection is independent",
@@ -301,7 +313,7 @@ if (ON_SERVER) {
     const accepted = await call("POST", native, { ...document, headers: nativeHeaders });
     const after = await health(call);
     same("capacity: repeated terminal polls count once and allow another submission",
-      [after.ocr.completed, after.ocr.smallCompleted, after.ocr.active, accepted.status, after.detection.completed], [1, 1, 2, 202, 1]);
+      [after.ocr.completed, after.ocr.smallCompleted, after.ocr.active, accepted.status, after.detection.completed], [1, 1, 2, 202, 2]);
     const entered = Promise.withResolvers();
     const release = Promise.withResolvers();
     service.engine.seen.holdDetection = () => { entered.resolve(); return release.promise; };

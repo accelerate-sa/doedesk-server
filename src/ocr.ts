@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Accelerate Technology Establishment
-import { extension } from "./extension.ts";
-import { admitted } from "./capacity.ts";
+import { admitted, requireAllowance } from "./capacity.ts";
 import { requireAccepted } from "./acceptance.ts";
 import { authenticate } from "./accounts.ts";
 import { AZURE_ANALYZE_PATH, AZURE_RESULT_PATH } from "./azure-di.ts";
 import { type EngineLayout, engineRead } from "./engine.ts";
 import { ApiError, CORS_HEADERS, type Env, json, nowIso } from "./http.ts";
-import { meter, meterQuietly, MONTHLY_OCR_PAGES, quotaExceeded, readUsage } from "./usage.ts";
+import { meter, meterQuietly } from "./usage.ts";
 
 const MAX_OCR_BYTES = 20 * 1024 * 1024;
 const DI_API_VERSION = "2024-11-30";
@@ -174,19 +173,7 @@ export const ocr = async (request: Request, env: Env, url = new URL(request.url)
   const account = await authenticate(request, env);
   await requireAccepted(env, account.userId);
   const who = { userId: account.userId, client: account.client };
-  // An allowance that is not the account's own is answered for by the layer that holds it.
-  const shared = await extension().allowance?.(env, account, "ocr");
-  if (shared?.refusal !== undefined) {
-    await meterQuietly(env, who, { ocr_refused: 1 });
-    throw shared.refusal;
-  }
-  if (shared === null || shared === undefined) {
-    const usage = await readUsage(env, account.userId);
-    if (usage.ocrPages >= MONTHLY_OCR_PAGES) {
-      await meterQuietly(env, who, { ocr_refused: 1 });
-      throw quotaExceeded();
-    }
-  }
+  await requireAllowance(env, account, "ocr", 0);
   return admitted(env.capacity?.ocr, account.userId, 0, async (job) => {
     const bytes = await request.arrayBuffer();
     if (bytes.byteLength === 0 || bytes.byteLength > MAX_OCR_BYTES) {
@@ -227,7 +214,7 @@ export const ocr = async (request: Request, env: Env, url = new URL(request.url)
     // `layout` only when asked for and the engine gave one. A caller that needs it and does not get
     // it must not show the image; the app then sends the image's masked text instead.
     return json({ text: result.text, pages: result.pages, ...(withLayout && result.layout !== undefined ? { layout: result.layout } : {}) });
-  });
+  }, request.headers.get("x-doedesk-ticket"));
 };
 
 export const ocrOperation = async (request: Request, env: Env, url: URL, resultId: string): Promise<Response> => {

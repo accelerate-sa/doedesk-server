@@ -136,7 +136,7 @@ export class ApiError extends Error {
 export const CORS_HEADERS: Record<string, string> = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-  "access-control-allow-headers": "authorization, content-type, ocp-apim-subscription-key, prefer",
+  "access-control-allow-headers": "authorization, content-type, ocp-apim-subscription-key, prefer, x-doedesk-ticket",
   // SDKs and browsers need the operation address and the service's retry guidance.
   "access-control-expose-headers": "operation-location, retry-after",
   "access-control-max-age": "86400",

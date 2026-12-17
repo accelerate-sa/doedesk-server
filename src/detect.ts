@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Accelerate Technology Establishment
-import { extension } from "./extension.ts";
-import { admitted } from "./capacity.ts";
+import { admitted, requireAllowance } from "./capacity.ts";
 import { requireAccepted } from "./acceptance.ts";
 import { authenticate } from "./accounts.ts";
 import { engineDetect, EngineError, type EngineKind } from "./engine.ts";
 import { ApiError, type Env, json } from "./http.ts";
-import { meter, meterQuietly, MONTHLY_DETECT_CHARACTERS, quotaExceeded, readUsage } from "./usage.ts";
+import { meter, meterQuietly } from "./usage.ts";
 
 const MAX_TEXTS_PER_REQUEST = 25;
 const MAX_TEXT_LENGTH = 5000;
@@ -29,20 +28,7 @@ export const detect = async (request: Request, env: Env): Promise<Response> => {
     );
   }
   const characters = (texts as ReadonlyArray<string>).reduce((total, text) => total + text.length, 0);
-  // An allowance that is not the account's own is answered for by the layer that holds it.
-  const shared = await extension().allowance?.(env, account, "detect");
-  if (shared?.refusal !== undefined) {
-    await meterQuietly(env, who, { detect_refused: 1 });
-    throw shared.refusal;
-  }
-  if (shared === null || shared === undefined) {
-    const usage = await readUsage(env, account.userId);
-    if (usage.detectCharacters + characters > MONTHLY_DETECT_CHARACTERS) {
-      await meterQuietly(env, who, { detect_refused: 1 });
-      throw quotaExceeded();
-    }
-  }
-
+  await requireAllowance(env, account, "detect", characters);
   // Empty texts are not sent: nothing in them can be personal data. The rest go in one call, and
   // the answer has one result per text sent, in order.
   const results: Array<{ entities: Array<{ start: number; end: number; kind: EngineKind }> }> = texts.map(
@@ -78,5 +64,5 @@ export const detect = async (request: Request, env: Env): Promise<Response> => {
       detect_entities: results.reduce((total, result) => total + result.entities.length, 0),
     });
     return json({ results });
-  });
+  }, request.headers.get("x-doedesk-ticket"));
 };

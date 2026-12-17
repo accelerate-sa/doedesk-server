@@ -65,6 +65,33 @@ const CITY = [
 
 {
   let now = 0;
+  const lane = new ProcessingLane({ jobs: 1, perAccount: 1, characters: 1000 }, () => now);
+  const held = lane.reserve("one", 20);
+  const big = lane.reserve("one", 2000);
+  const small = ["one", "one", "two", "two"].map((account) => lane.reserve(account, 10));
+  const use = (account: string, size: number, t: typeof held) => lane.run(account, size, async () => new Response(), t.ticket);
+  const state = (account: string, size: number, t: typeof held) => lane.reserve(account, size, t.ticket).state;
+  same("queue: only one grant, no contents or account in monitor",
+    [held.state, big.state, lane.snapshot().waiting, lane.snapshot().reserved, JSON.stringify(lane.snapshot()).includes("one")],
+    ["ready", "waiting", 5, 1, false]);
+  for (const [account, chars, ticket] of [["two", 20, held], ["one", 21, held], ["one", 2000, big]] as const) {
+    expect("queue: a permit is bound to account, size and readiness",
+      await use(account, chars, ticket).then(() => false, (e) => e instanceof ApiError && e.status === 503));
+  }
+  await use("one", 20, held);
+  await use("one", 10, small[0]!);
+  await use("two", 10, small[2]!);
+  await use("one", 10, small[1]!);
+  same("queue: rotate small jobs, then admit a large batch alone",
+    [state("one", 2000, big), state("two", 10, small[3]!), state("one", 20, held)], ["ready", "waiting", "expired"]);
+  lane.reserve("one", 2000, big.ticket, true);
+  same("queue: cancelling a grant immediately advances the next user", state("two", 10, small[3]!), "ready");
+  now += 16_000;
+  same("queue: an abandoned grant expires", lane.snapshot().active, 0);
+  const hold = lane.reserve("first", 15);
+  lane.reserve("other", 50);
+  now += 12_001;
+  same("queue: disconnected waiters expire before grants", [lane.snapshot().waiting, state("first", 15, hold)], [0, "ready"]);
   const detect = new ProcessingLane({ jobs: 3, perAccount: 1, characters: 500 }, () => now);
   const ok = async () => new Response();
   const refused = (account: string, size: number) =>

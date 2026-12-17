@@ -30,12 +30,13 @@ function capacityPanel(env: Env) {
   const row = (label: string, m: typeof ocr) =>
     `<tr><th>${label}${m.stalled ? " · stalled" : m.pressured ? " · under pressure" : ""}</th>
     <td>${m.active} / ${m.limit}</td><td>${m.active ? m.oldestSeconds + " s" : "—"}</td>
+    <td>${m.reserved}</td><td>${m.waiting}</td><td>${m.waiting ? m.waitSeconds + " s" : "—"}</td>
     <td>${m.completed}</td><td>${duration(m.p95Ms)}</td><td>${duration(m.smallP95Ms)} (${m.smallCompleted})</td>
     <td>${m.busy}</td><td>${m.timeouts}</td><td>${m.failed}</td><td>${m.expired}</td></tr>`;
   return `<section class="card full"><h2>Processing capacity · last 15 minutes</h2>
     Scans awaiting a result: ${ocr.awaitingResult}.
     Detection: ${number(detection.characters ?? 0)} / ${number(detection.characterBudget ?? 0)} characters in flight.
-    <div class="scroll"><table><thead><tr><th>Service</th><th>Active / limit</th><th>Oldest</th>
+    <div class="scroll"><table><thead><tr><th>Service</th><th>In use / limit</th><th>Oldest</th><th>Of which reserved</th><th>Waiting</th><th>Longest wait</th>
     <th>Completed</th><th>p95</th><th>Small p95 (n)</th><th>Busy</th><th>Timeout</th><th>Failed</th><th>Expired</th></tr></thead>
     <tbody>${row("Detection", detection)}${row("OCR", ocr)}</tbody></table></div>
     Latest 512 outcomes per service since restart. Times cover successful jobs through the first observed result, including polling delay.

@@ -229,6 +229,12 @@ server refuses to start in the `production` stage if it is set.
 | `DOEDESK_TRUSTED_PROXIES` | none | Addresses or blocks, besides this machine itself, whose `X-Forwarded-For` is believed |
 | `DOEDESK_MAX_BODY_BYTES` | `22020096` | The largest request body taken (21 MB) |
 
+The app reserves processing slots before uploading content. The limits include short-lived
+reservations as well as running jobs. The in-memory queues store only ticket, account, size
+and timing information. They rotate among accounts and favor short text without indefinitely
+deferring larger batches. Restarting loses the queue; the app requests a new place. Clients
+without tickets can still receive 503 and a retry interval when the service is full.
+
 ### Set by the unit file, not here
 
 `DOEDESK_DATABASE=/var/lib/doedesk/doedesk.sqlite`, `DOEDESK_GEO_FILE=/var/lib/doedesk/geo/country.ddgeo`,

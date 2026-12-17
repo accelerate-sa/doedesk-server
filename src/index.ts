@@ -16,9 +16,10 @@ import { AZURE_RESULT_PATH, azureAnalyze, azureAnalyzeResult, isAzureAnalyzePath
 import { azureLanguageAnalyzeText, isAzureLanguagePath } from "./azure-language.ts";
 import { acceptTerms, authOptions, confirmLink, createExtraSession, jwks, mintToken, pollEmail, signOut, startEmail, startPhone, verifyPhone } from "./auth.ts";
 import { contactPhoneConfig, revealContactPhone } from "./contact-phone.ts";
+import { requireAllowance } from "./capacity.ts";
 import { detect } from "./detect.ts";
 import { ApiError, CORS_HEADERS, type Env, html, json, readJson } from "./http.ts";
-import { acceptanceStatus } from "./acceptance.ts";
+import { acceptanceStatus, requireAccepted } from "./acceptance.ts";
 import { ingestBatch, ingestChoice, ingestCrash } from "./ingest.ts";
 import { legalSummary, legalVersions } from "./legal.ts";
 import { receiveMail, receiveRelayedMail } from "./mail.ts";
@@ -125,6 +126,21 @@ const api = async (request: Request, env: Env, url: URL, context?: ExecutionCont
       return exportMe(request, env);
     case "DELETE /v1/me":
       return deleteMe(request, env);
+    case "POST /v1/processing": {
+      if (!env.capacity) return json({ error: { code: "not_found" } }, 404);
+      const account = await authenticate(request, env);
+      await requireAccepted(env, account.userId);
+      const { lane, characters, ticket, cancel } = await readJson(request);
+      if ((lane !== "detection" && lane !== "ocr") || typeof characters !== "number" ||
+          !Number.isInteger(characters) || characters < 0 || characters > (lane === "ocr" ? 0 : 125_000) ||
+          (ticket !== undefined && (typeof ticket !== "string" || ticket.length !== 36))) {
+        throw new ApiError(400, "invalid_request", "Invalid processing request.");
+      }
+      if (ticket === undefined && cancel !== true) {
+        await requireAllowance(env, account, lane === "detection" ? "detect" : "ocr", characters);
+      }
+      return json(env.capacity[lane].reserve(account.userId, characters, ticket, cancel === true));
+    }
     case "POST /v1/detect":
       return detect(request, env);
     case "POST /v1/ocr":
