@@ -504,6 +504,7 @@ const SECTIONS: ReadonlyArray<{ readonly id: Section; readonly href: string; rea
   { id: "overview", href: "/admin", label: "Overview" },
   { id: "growth", href: "/admin/growth", label: "Growth" },
   { id: "accounts", href: "/admin/accounts", label: "Accounts" },
+  { id: "access", href: "/admin/access", label: "Access" },
   { id: "distribution", href: "/admin/distribution", label: "Spread" },
   { id: "privacy", href: "/admin/privacy", label: "Privacy" },
   { id: "mail", href: "/admin/mail", label: `Mail${MAIL_BADGE}` },

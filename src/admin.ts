@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Accelerate Technology Establishment
+import { accessView } from "./access-view.ts";
 import { MARK_SVG } from "./brand.ts";
 import { dashboardPage, FEEDBACK_BADGE, MAIL_BADGE } from "./dashboard.ts";
 import { feedbackCounts, feedbackViews } from "./feedback-views.ts";
@@ -98,6 +99,7 @@ export const adminDashboard = async (request: Request, env: Env, url: URL): Prom
     if (url.pathname === "/admin") return html(keyPage(false), 401);
     throw new ApiError(401, "unauthenticated", "Admin key required.");
   }
+  if (url.pathname === "/admin/access") return withNavBadges(env, await accessView(request, env));
   if (url.pathname === "/admin/test-inbox") {
     const address = (url.searchParams.get("address") ?? "").toLowerCase();
     const rows = await env.DB.prepare(

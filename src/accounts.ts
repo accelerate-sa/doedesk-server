@@ -158,11 +158,12 @@ export const createSession = async (
 ): Promise<string> => {
   const token = `dd_${randomToken()}`;
   const now = nowIso();
-  await env.DB.prepare(
-    "INSERT INTO sessions (token_hash, user_id, client, device, created_at, last_used_at, signed_in_at, purpose) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  const inserted = await env.DB.prepare(
+    "INSERT INTO sessions (token_hash, user_id, client, device, created_at, last_used_at, signed_in_at, purpose) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM blocked_accounts WHERE id=?)",
   )
-    .bind(await sha256Hex(token), userId, client, device, now, now, verified ? now : null, purpose)
+    .bind(await sha256Hex(token), userId, client, device, now, now, verified ? now : null, purpose, userId)
     .run();
+  if (!inserted.meta.changes) throw new ApiError(401, "unauthenticated", "This sign-in has ended.");
   return token;
 };
 
@@ -187,7 +188,7 @@ export const authenticateOcrApiKey = async (request: Request, env: Env): Promise
   const keyHash = await sha256Hex(key);
   const row = await env.DB.prepare(
     `SELECT ${USER_COLUMNS}, ocr_api_keys.last_used_at AS key_last_used_at FROM ocr_api_keys ` +
-      "JOIN users ON users.id = ocr_api_keys.user_id WHERE ocr_api_keys.key_hash = ? AND ocr_api_keys.revoked_at IS NULL",
+      "JOIN users ON users.id = ocr_api_keys.user_id WHERE ocr_api_keys.key_hash = ? AND ocr_api_keys.revoked_at IS NULL AND users.id NOT IN (SELECT id FROM blocked_accounts)",
   )
     .bind(keyHash)
     .first<UserRow & { key_last_used_at: string | null }>();
@@ -203,7 +204,7 @@ export const authenticateToken = async (env: Env, token: string, allow: { readon
   const tokenHash = await sha256Hex(token);
   const row = await env.DB.prepare(
     `SELECT ${USER_COLUMNS}, sessions.last_used_at AS last_used_at, sessions.client AS client, sessions.purpose AS purpose FROM sessions ` +
-      "JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ?",
+      "JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND users.id NOT IN (SELECT id FROM blocked_accounts)",
   )
     .bind(tokenHash)
     .first<UserRow & { last_used_at: string; client: string; purpose: string | null }>();

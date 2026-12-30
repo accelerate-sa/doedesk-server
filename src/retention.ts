@@ -83,14 +83,14 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
   const dailyUsageBefore = `${utcMonth(daysBefore(DAILY_RETENTION_DAYS, now))}-01`;
   const operationsBefore = iso(daysBefore(1, now));
 
-  // Counters sit in fixed windows of a minute, an hour or a day; `bucket` is the window's number.
+  // Counters sit in fixed windows of a minute, ten minutes, an hour or a day; `bucket` is the window's number.
   const oldestBucket = (windowSeconds: number): string =>
     String(Math.floor(now.getTime() / 1000 / windowSeconds) - RATE_LIMIT_WINDOWS_KEPT);
   const oldCounters =
-    "(key LIKE '%:60' AND bucket < ?) OR (key LIKE '%:3600' AND bucket < ?) " +
+    "(key LIKE '%:60' AND bucket < ?) OR (key LIKE '%:600' AND bucket < ?) OR (key LIKE '%:3600' AND bucket < ?) " +
     // Daily SMS counts stay for the dashboard; everything else on a daily window can go.
     "OR (key LIKE '%:86400' AND key <> 'sms:all:86400' AND bucket < ?)";
-  const counterBuckets = [oldestBucket(60), oldestBucket(3600), oldestBucket(86_400)];
+  const counterBuckets = [oldestBucket(60), oldestBucket(600), oldestBucket(3600), oldestBucket(86_400)];
 
   // An account is unused when everything that shows use is older than the period: its creation,
   // the last use recorded when a sign-in ended, its live sign-ins, and its metered days and months.
@@ -115,7 +115,7 @@ const rules = (env: Env, now: Date): ReadonlyArray<Rule> => {
     {
       id: "rate_limit_counters",
       what: "Rate-limit counters",
-      kept: `${RATE_LIMIT_WINDOWS_KEPT} windows: minutes, hours, or two days`,
+      kept: `${RATE_LIMIT_WINDOWS_KEPT} windows: minutes, ten-minute periods, hours, or days`,
       count: db.prepare(`SELECT COUNT(*) AS n FROM rate_limits WHERE ${oldCounters}`).bind(...counterBuckets),
       apply: batch([db.prepare(`DELETE FROM rate_limits WHERE ${oldCounters}`).bind(...counterBuckets)]),
     },

@@ -1,0 +1,25 @@
+[Unit]
+Description=Refresh local disposable email domains
+Wants=network-online.target
+After=network-online.target
+OnFailure=doedesk-alert@%n.service
+
+[Service]
+Type=oneshot
+User=doedesk
+Environment=BUN_INSTALL_CACHE_DIR=/var/lib/doedesk/tmp
+LogNamespace=doedesk
+SyslogIdentifier=doedesk-domains
+Group=doedesk
+WorkingDirectory=/opt/doedesk/api/current
+Environment=DOEDESK_DATABASE=/var/lib/doedesk/doedesk.sqlite
+ExecStart=/opt/doedesk/runtime/bun server/refresh-domains.ts
+TimeoutStartSec=60
+MemoryMax=256M
+ProtectSystem=strict
+ReadWritePaths=/var/lib/doedesk
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+UMask=0077

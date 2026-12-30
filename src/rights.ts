@@ -314,7 +314,7 @@ export const exportAccount = async (env: Env, accountId: string, currentTokenHas
 /** GET /v1/me/export. Any valid sign-in may ask; ten copies an hour is plenty. */
 export const exportMe = async (request: Request, env: Env): Promise<Response> => {
   const account = await authenticate(request, env, { deletionOnly: true });
-  await rateLimit(env, `export:${account.userId}`, 3600, 10, "Too many copies asked for. Try again in an hour.");
+  await rateLimit(env, `export:${account.userId}`, 3600, 3, "Too many copies asked for. Try again in an hour.");
   const copy = await exportAccount(env, account.userId, await sha256Hex(bearerToken(request)));
   if (copy === null) throw new ApiError(401, "unauthenticated", "This sign-in has ended. Sign in again.");
   await logRightsRequest(env, { type: "access", channel: "app", outcome: "done", accountId: account.userId }).run();

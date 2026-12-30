@@ -12,6 +12,7 @@ import {
   sessionClient,
   signInPurpose,
 } from "./accounts.ts";
+import { emailDenied } from "./access.ts";
 import { legalSummary } from "./legal.ts";
 import { confirmPage } from "./pages.ts";
 import { signInEmail } from "./sign-in-email.ts";
@@ -188,6 +189,9 @@ export const startPhone = async (request: Request, env: Env): Promise<Response> 
   await rateLimit(env, `sms:ip:${place.ip}`, 3600, 8, "Too many codes from this network. Try again in an hour.");
   await rateLimit(env, "sms:all", 86_400, MAX_SMS_PER_DAY, "Phone sign-in is busy. Sign in with email.");
 
+  if (await env.DB.prepare("SELECT 1 FROM users WHERE phone=? AND id IN (SELECT id FROM blocked_accounts)").bind(phone).first()) {
+    return json({ requestId: crypto.randomUUID(), expiresIn: CODE_TTL_SECONDS, resendIn: RESEND_SECONDS });
+  }
   const code = sixDigits();
   const id = crypto.randomUUID();
   await env.DB.prepare(
@@ -257,6 +261,7 @@ export const startEmail = async (request: Request, env: Env): Promise<Response> 
   await rateLimit(env, `mail:ip:${place.ip}`, 3600, 20, "Too many links from this network. Try again in an hour.");
 
   const id = crypto.randomUUID();
+  const denied = await emailDenied(env, email, true);
   const linkToken = randomToken();
   const pollSecret = randomToken();
   const device = text(body.device, 80);
@@ -280,6 +285,8 @@ export const startEmail = async (request: Request, env: Env): Promise<Response> 
       purpose,
     )
     .run();
+  // Keep polling indistinguishable from an unopened email. Never deliver the secret.
+  if (denied) return json({ requestId: id, pollSecret, expiresIn: LINK_TTL_SECONDS });
   // The link's secret travels after the `#`, which a browser keeps to itself: it is in no request,
   // so it reaches no request log. The page behind the link posts it back in a form body.
   // It opens on the site unless the service is told otherwise (`CONFIRM_ORIGIN`, once the API has
@@ -319,6 +326,7 @@ export const pollEmail = async (request: Request, env: Env): Promise<Response> =
     throw new ApiError(401, "unauthenticated", "This sign-in is not valid. Start again.");
   }
   if (row.status === "pending") return json({ status: "pending" });
+  if (await emailDenied(env, row.identifier)) throw new ApiError(410, "expired", "This sign-in has expired. Start again.");
   const claimed = await env.DB.prepare(
     "UPDATE login_requests SET status = 'used' WHERE id = ? AND status = 'approved'",
   )
