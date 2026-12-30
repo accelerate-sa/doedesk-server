@@ -109,7 +109,14 @@ const CITY = [
   same("capacity: large job can run alone; failed job releases its slot; only completions affect p95",
     [stats.active, stats.completed, stats.smallCompleted, stats.p95Ms, stats.timeouts, stats.busy], [0, 3, 2, 75, 1, 2]);
   for (let i = 0; i < 14; i++) await detect.run("another", 100, ok);
-  expect("capacity: enough samples to report overload", detect.snapshot().pressured);
+  expect("capacity: a short burst stays visible without paging", detect.snapshot().pressured && !detect.snapshot().needsAttention);
+  now += 121_000;
+  detect.refuseUpload();
+  expect("capacity: repeated pressure over minutes alerts", detect.snapshot().needsAttention);
+  now += 301_000;
+  expect("capacity: resolved burst no longer alerts", !detect.snapshot().needsAttention);
+  for (let i = 0; i < 20; i++) detect.refuseUpload();
+  expect("capacity: a severe burst alerts immediately", detect.snapshot().needsAttention);
 
   const ocr = new ProcessingLane({ jobs: 1, perAccount: 1 }, () => now);
   const submit = (id: string) => ocr.run("private-account", 0, async (job) => {
@@ -125,7 +132,7 @@ const CITY = [
   await submit("private-abandoned");
   expect("capacity: no account or result IDs in the monitor", !JSON.stringify(ocr.snapshot()).includes("private"));
   now += 120_000;
-  expect("capacity: a full lane without completions can also alert", ocr.snapshot().pressured);
+  expect("capacity: a full lane without completions can also alert", ocr.snapshot().pressured && ocr.snapshot().needsAttention);
   now += 480_000;
   ocr.finishOcr("private-abandoned", "success", 1);
   const summary = ocr.snapshot();

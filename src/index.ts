@@ -191,6 +191,9 @@ const failure = (request: Request, url: URL, cause: unknown): Response => {
       return html(confirmPage({ state: "moving", locale }), 503, { "retry-after": String(cause.extra.retryAfterSeconds ?? 300) });
     }
     const response = json({ error: { code: cause.code, message: cause.message, ...cause.extra } }, cause.status);
+    if (cause.status === 503 && (cause.code === "detector_busy" || cause.code === "reader_busy")) {
+      response.headers.set("x-doedesk-capacity", "busy");
+    }
     // "Try again later" says when, in the header software reads as well as in the body.
     if (cause.status === 503 && typeof cause.extra.retryAfterSeconds === "number") response.headers.set("retry-after", String(cause.extra.retryAfterSeconds));
     return response;

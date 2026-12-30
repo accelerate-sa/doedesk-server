@@ -209,6 +209,7 @@ const rawMail = (to, subject) =>
     const partly = await call("POST", "/v1/detect", { token: token("other"), body: { texts: ["[[used-then-failed]]"] } });
     const busy = await call("POST", "/v1/detect", { token: token("other"), body: { texts: ["[[busy]]"] } });
     const other = daily("other");
+    same("engine: only explicit capacity refusals get the busy marker", [busy.headers.get("x-doedesk-capacity"), partly.headers.get("x-doedesk-capacity")], ["busy", null]);
     same("engine: the units the engine reports are what is counted, for a failed call too; a busy engine is 503 with the engine's own time to retry", [says.status, partly.status, busy.status, busy.json?.error?.code, busy.json?.error?.retryAfterSeconds, other.detect_records, other.detect_requests, other.detect_failed], [200, 502, 503, "detector_busy", 7, 10, 1, 2]);
     const unavailable = await call("POST", "/v1/detect", { token: token("other"), body: { texts: ["[[unavailable]]"] } });
     const outOfTime = await call("POST", "/v1/detect", { token: token("other"), body: { texts: ["[[out-of-time]]"] } });
@@ -284,6 +285,7 @@ if (ON_SERVER) {
     const denied = await call("POST", native, { ...document, headers: nativeHeaders });
     const b = await submit("beta");
     const overflow = await submit("gamma");
+    same("capacity: the OCR overflow is marked as busy", overflow.headers.get("x-doedesk-capacity"), "busy");
     same("capacity: app and key share account and global caps, no refused document reaches OCR",
       [a.status, denied.status, denied.headers.get("retry-after"), b.status, overflow.status, service.engine.seen.azure.length],
       [202, 503, "5", 202, 503, 2]);

@@ -251,8 +251,18 @@ export class ProcessingLane {
     const stalled = jobs.length >= this.limits.jobs && jobs.every((job) => now - job.started >= 120_000);
     const waiting = [...this.tickets.values()].filter((t) => !t.reservation);
     const waitSeconds = Math.floor(Math.max(0, ...waiting.map((t) => now - t.joined)) / 1000);
+    // Keep short bursts on the dashboard without paging for a single batch.
+    const slowMs = this.limits.characters ? 2000 : 15000;
+    const lastFive = recent.filter((sample) => now - sample.at < 300_000);
+    const signals = lastFive.filter((s) => s.outcome === "busy" || s.outcome === "timeout" ||
+      (s.outcome === "success" && s.small && s.elapsed >= slowMs));
+    const first = signals[0], last = signals.at(-1);
+    const sustained = signals.length >= 3 && first !== undefined && last !== undefined && last.at - first.at >= 120_000;
+    const needsAttention = stalled || waitSeconds >= 30 || sustained ||
+      lastFive.filter((s) => s.outcome === "busy").length >= 20 ||
+      lastFive.filter((s) => s.outcome === "timeout").length >= 3;
     const pressured = waitSeconds >= 30 || stalled || (recent.length >= 20 && (busy + timeouts) * 100 >= recent.length)
-      || (small.length >= 20 && smallP95Ms !== null && smallP95Ms >= (this.limits.characters ? 2000 : 15000));
+      || (small.length >= 20 && smallP95Ms !== null && smallP95Ms >= slowMs);
     return {
       limit: this.limits.jobs, perAccount: Math.min(this.limits.perAccount, this.limits.jobs),
       waiting: waiting.length, reserved: this.tickets.size - waiting.length, waitSeconds,
@@ -262,7 +272,7 @@ export class ProcessingLane {
         characters: jobs.reduce((n, job) => n + job.characters, 0), characterBudget: this.limits.characters,
       } : {}),
       completed: successful.length, p95Ms: percentile(successful), smallCompleted: small.length, smallP95Ms,
-      busy, timeouts, expired, failed: count("failed"), stalled, pressured,
+      busy, timeouts, expired, failed: count("failed"), stalled, pressured, needsAttention,
     };
   }
 }

@@ -276,6 +276,7 @@ export const createApp = async (dependencies: AppDependencies): Promise<App> => 
         status = 503;
         return jsonResponse({ error: { code: "busy", message: "DoeDesk Cloud is reading other documents. Try again in a moment." } }, 503, {
           "retry-after": "5",
+          "x-doedesk-capacity": "busy",
           ...CORS_HEADERS,
         });
       }

@@ -58,6 +58,7 @@
 	@machine_only path /internal/health /cdn-cgi/*
 	respond @machine_only 404
 
+	log_append capacity {http.response.header.X-Doedesk-Capacity}
 	reverse_proxy {$DOEDESK_UPSTREAM:127.0.0.1:8787} {
 		# The caller's address, and only that: whatever the caller wrote in this header is replaced.
 		# The API trusts this header because it comes from this machine (server/client-address.ts).

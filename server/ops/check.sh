@@ -41,7 +41,7 @@ else
   # The engine on this machine, asked by the API on every health request.
   [ "$(field engineReady)" != "False" ] || problems+=("detection and reading are not available: $(field engineState). Look at: curl -s http://127.0.0.1:8080/v1/health")
   for lane in detection ocr; do
-    if [ "$(field "capacity.$lane.pressured")" = "True" ]; then
+    if [ "$(field "capacity.$lane.needsAttention")" = "True" ]; then
       problems+=("$lane under pressure: check completion latency and busy responses in /admin/growth")
     fi
   done
